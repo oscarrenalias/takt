@@ -6,6 +6,7 @@ hardcoded values.
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -26,7 +27,7 @@ from agent_takt.config import (
     default_config,
     load_config,
 )
-from agent_takt.models import AgentRunResult
+from agent_takt.models import AgentRunResult, Bead
 from agent_takt.runner import (
     AgentRunner,
     ClaudeCodeAgentRunner,
@@ -112,6 +113,80 @@ class TestClaudeRunnerConstructor(unittest.TestCase):
 
 class TestCodexCommandBuilding(unittest.TestCase):
     """Verify CodexAgentRunner._exec_json builds commands from config."""
+
+    def _invoke(self, backend, agent_type, *, metadata=None):
+        config = OrchestratorConfig(backends={"codex": backend})
+        runner = CodexAgentRunner(config=config)
+        if agent_type == "planner":
+            payload = {
+                "epic_title": "Epic", "epic_description": "Description", "linked_docs": [],
+                "feature": {"title": "Feature", "agent_type": "developer", "description": "Work"},
+            }
+        else:
+            payload = {"outcome": "completed", "summary": "done", "verdict": "approved"}
+
+        def fake_run(cmd, **kwargs):
+            output_path = Path(cmd[cmd.index("--output-last-message") + 1])
+            output_path.write_text(json.dumps(payload), encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0)
+
+        with patch("agent_takt.runner.subprocess.run", side_effect=fake_run) as mock_run, \
+             patch("agent_takt.runner.build_planner_prompt", return_value="plan"), \
+             patch("agent_takt.runner.build_worker_prompt", return_value="work"):
+            if agent_type == "planner":
+                result = runner.propose_plan("spec")
+            else:
+                bead = Bead("B-test", "Test", agent_type, "Work", metadata=metadata or {})
+                result = runner.run_bead(bead, workdir=Path("/tmp"), context_paths=[])
+
+        mock_run.assert_called_once()
+        cmd = mock_run.call_args.args[0]
+        self.assertEqual(cmd[:2], ["codex", "exec"])
+        return cmd[2:cmd.index("--output-schema")], result
+
+    def test_planner_model_selection(self):
+        for role_models, default, expected_flags in [
+            ({"planner": "planner-model"}, "default-model", ["--model", "planner-model"]),
+            ({}, "default-model", ["--model", "default-model"]),
+            ({}, None, []),
+        ]:
+            with self.subTest(role_models=role_models, default=default):
+                backend = BackendConfig(binary="codex", model_by_agent=role_models, model_default=default)
+                flags, proposal = self._invoke(backend, "planner")
+                self.assertEqual(flags, expected_flags)
+                self.assertEqual(proposal.epic_title, "Epic")
+
+    def test_worker_model_selection_and_telemetry(self):
+        for role_models, default, override, requested in [
+            ({"review": "role-model"}, "default-model", None, "role-model"),
+            ({}, "default-model", None, "default-model"),
+            ({"review": "role-model"}, "default-model", "bead-model", "bead-model"),
+            ({"developer": "other-role"}, None, None, None),
+        ]:
+            with self.subTest(role_models=role_models, default=default, override=override):
+                backend = BackendConfig(binary="codex", model_by_agent=role_models, model_default=default)
+                flags, result = self._invoke(backend, "review", metadata={"model_override": override})
+                self.assertEqual(flags, ["--model", requested] if requested else [])
+                self.assertEqual(result.telemetry["model_requested"], requested)
+                self.assertIsNone(result.telemetry["model"])
+
+    def test_explicit_model_flags_override_planner_and_worker_models(self):
+        for model_flags in [
+            ["--model", "flag-model"],
+            ["--model=flag-model"],
+            ["-m", "flag-model"],
+        ]:
+            for agent_type in ("planner", "review"):
+                with self.subTest(model_flags=model_flags, agent_type=agent_type):
+                    backend = BackendConfig(
+                        binary="codex", flags=["--color", "never", *model_flags],
+                        model_by_agent={agent_type: "role-model"}, model_default="default-model",
+                    )
+                    flags, result = self._invoke(backend, agent_type, metadata={"model_override": "bead-model"})
+                    self.assertEqual(flags, backend.flags)
+                    if agent_type != "planner":
+                        self.assertEqual(result.telemetry["model_requested"], "flag-model")
+                        self.assertIsNone(result.telemetry["model"])
 
     def test_command_uses_config_binary_and_flags(self):
         backend = BackendConfig(

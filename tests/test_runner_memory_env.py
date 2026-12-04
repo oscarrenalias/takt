@@ -193,7 +193,7 @@ class TestCodexAgentRunnerEnvInjection(unittest.TestCase):
         bead = _make_bead()
         captured_env: dict = {}
 
-        def fake_exec_json(prompt, *, schema, workdir, execution_env=None):
+        def fake_exec_json(prompt, *, schema, workdir, execution_env=None, model_args=()):
             if execution_env:
                 captured_env.update(execution_env)
             return _fake_exec_json_payload()
@@ -211,7 +211,7 @@ class TestCodexAgentRunnerEnvInjection(unittest.TestCase):
         bead = _make_bead()
         captured_env: dict = {}
 
-        def fake_exec_json(prompt, *, schema, workdir, execution_env=None):
+        def fake_exec_json(prompt, *, schema, workdir, execution_env=None, model_args=()):
             if execution_env:
                 captured_env.update(execution_env)
             return _fake_exec_json_payload()
@@ -226,7 +226,7 @@ class TestCodexAgentRunnerEnvInjection(unittest.TestCase):
         bead = _make_bead()
         captured_env: dict = {}
 
-        def fake_exec_json(prompt, *, schema, workdir, execution_env=None):
+        def fake_exec_json(prompt, *, schema, workdir, execution_env=None, model_args=()):
             captured_env.update(execution_env or {})
             return _fake_exec_json_payload()
 
@@ -244,7 +244,7 @@ class TestCodexAgentRunnerEnvInjection(unittest.TestCase):
         bead = _make_bead(feature_root_id="B-feature123")
         captured_env: dict = {}
 
-        def fake_exec_json(prompt, *, schema, workdir, execution_env=None):
+        def fake_exec_json(prompt, *, schema, workdir, execution_env=None, model_args=()):
             if execution_env:
                 captured_env.update(execution_env)
             return _fake_exec_json_payload()
@@ -259,7 +259,7 @@ class TestCodexAgentRunnerEnvInjection(unittest.TestCase):
         bead = _make_bead(feature_root_id=None)
         captured_env: dict = {}
 
-        def fake_exec_json(prompt, *, schema, workdir, execution_env=None):
+        def fake_exec_json(prompt, *, schema, workdir, execution_env=None, model_args=()):
             if execution_env:
                 captured_env.update(execution_env)
             return _fake_exec_json_payload()
@@ -274,7 +274,7 @@ class TestCodexAgentRunnerEnvInjection(unittest.TestCase):
         bead = _make_bead()
         captured_env: dict = {}
 
-        def fake_exec_json(prompt, *, schema, workdir, execution_env=None):
+        def fake_exec_json(prompt, *, schema, workdir, execution_env=None, model_args=()):
             if execution_env:
                 captured_env.update(execution_env)
             return _fake_exec_json_payload()

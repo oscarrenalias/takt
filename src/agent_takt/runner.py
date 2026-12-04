@@ -442,6 +442,25 @@ class CodexAgentRunner(AgentRunner):
         self.config = config
         self.backend = backend if backend is not None else config.backend("codex")
 
+    def _model_selection(
+        self, agent_type: str, bead_model: str | None = None,
+    ) -> tuple[str | None, tuple[str, ...]]:
+        """Return the requested model and any model arguments Takt needs to add."""
+        explicit_model = None
+        flags = iter(self.backend.flags)
+        for flag in flags:
+            if flag == "--":
+                break
+            if flag in ("--model", "-m"):
+                explicit_model = next(flags, None)
+            elif flag.startswith("--model="):
+                explicit_model = flag.removeprefix("--model=")
+        if explicit_model is not None:
+            return explicit_model, ()
+
+        model = bead_model or self.backend.model_by_agent.get(agent_type) or self.backend.model_default
+        return (model, ("--model", model)) if model else (None, ())
+
     def _exec_json(
         self,
         prompt: str,
@@ -449,6 +468,7 @@ class CodexAgentRunner(AgentRunner):
         schema: dict,
         workdir: Path,
         execution_env: dict[str, str] | None = None,
+        model_args: tuple[str, ...] = (),
     ) -> dict:
         schema = _normalize_strict_json_schema(schema)
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json", delete=False) as schema_file:
@@ -460,6 +480,7 @@ class CodexAgentRunner(AgentRunner):
             self.backend.binary,
             "exec",
             *self.backend.flags,
+            *model_args,
             "--output-schema",
             str(schema_path),
             "--output-last-message",
@@ -514,20 +535,22 @@ class CodexAgentRunner(AgentRunner):
         prompt_chars = len(prompt)
         prompt_lines = prompt.count("\n") + 1
 
+        bead_model = bead.metadata.get("model_override") if bead.metadata else None
+        model_requested, model_args = self._model_selection(bead.agent_type, bead_model)
         start = time.monotonic()
         payload = self._exec_json(
             prompt,
             schema=_worker_schema_for(bead.agent_type),
             workdir=workdir,
             execution_env=execution_env,
+            model_args=model_args,
         )
         duration_ms = int((time.monotonic() - start) * 1000)
 
         result = _payload_to_run_result(payload, bead.agent_type)
-        model_requested = self.config.model_for("codex", bead.agent_type)
         result.telemetry = {
             "model_requested": model_requested,
-            "model": model_requested,
+            "model": None,  # The structured Codex response has no provider model field.
             "duration_ms": duration_ms,
             "prompt_chars": prompt_chars,
             "prompt_lines": prompt_lines,
@@ -540,7 +563,13 @@ class CodexAgentRunner(AgentRunner):
     def propose_plan(
         self, spec_text: str, *, root: Path | None = None, spec_id: str | None = None
     ) -> PlanProposal:
-        payload = self._exec_json(build_planner_prompt(spec_text, root=root, spec_id=spec_id),schema=PLANNER_OUTPUT_SCHEMA, workdir=Path.cwd())
+        _, model_args = self._model_selection("planner")
+        payload = self._exec_json(
+            build_planner_prompt(spec_text, root=root, spec_id=spec_id),
+            schema=PLANNER_OUTPUT_SCHEMA,
+            workdir=Path.cwd(),
+            model_args=model_args,
+        )
         return PlanProposal(
             epic_title=payload["epic_title"],
             epic_description=payload["epic_description"],

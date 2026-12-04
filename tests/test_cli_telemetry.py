@@ -189,7 +189,7 @@ class TestRunnerTelemetry(_OrchestratorBase):
 
         captured_prompts: list[str] = []
 
-        def mock_exec_json(prompt, *, schema, workdir, execution_env=None):
+        def mock_exec_json(prompt, *, schema, workdir, execution_env=None, model_args=()):
             captured_prompts.append(prompt)
             return fake_payload
 
@@ -428,6 +428,7 @@ class TestModelTelemetry(_OrchestratorBase):
 
         legacy = self.storage.create_bead(title="legacy", agent_type="developer", description="t")
         new = self.storage.create_bead(title="new", agent_type="developer", description="t")
+        requested = self.storage.create_bead(title="requested", agent_type="developer", description="t")
         other = self.storage.create_bead(title="none", agent_type="developer", description="t")
         legacy_resp = json.dumps({"modelUsage": {
             "m-small": {"costUSD": 0.1, "outputTokens": 1}, "m-big": {"costUSD": 0.5, "outputTokens": 1}}})
@@ -439,16 +440,22 @@ class TestModelTelemetry(_OrchestratorBase):
             metrics={"duration_ms": 1000, "cost_usd": 0.6, "num_turns": 2}, **common)
         self.storage.write_telemetry_artifact(
             bead_id=new.bead_id, response_text=None,
-            metrics={"duration_ms": 3000, "cost_usd": 0.4, "num_turns": 4, "model": "m-big"}, **common)
+            metrics={"duration_ms": 3000, "cost_usd": 0.4, "num_turns": 4,
+                     "model": "m-big", "model_requested": "requested-alias"}, **common)
+        self.storage.write_telemetry_artifact(
+            bead_id=requested.bead_id, response_text=None,
+            metrics={"duration_ms": 500, "model": None, "model_requested": "codex-requested"}, **common)
         self.storage.write_telemetry_artifact(
             bead_id=other.bead_id, response_text=None, metrics={"duration_ms": 500}, **common)
-        agg = aggregate_telemetry([legacy, new, other], self.storage)
+        agg = aggregate_telemetry([legacy, new, requested, other], self.storage)
         big = agg["by_model"]["m-big"]
         self.assertEqual(big["count"], 2)
         self.assertEqual(big["total_duration_ms"], 4000)
         self.assertEqual(big["median_duration_ms"], 2000)
         self.assertEqual(big["total_cost_usd"], 1.0)
         self.assertEqual(big["median_num_turns"], 3)
+        self.assertNotIn("requested-alias", agg["by_model"])
+        self.assertEqual(agg["by_model"]["codex-requested"]["count"], 1)
         self.assertEqual(agg["by_model"]["unknown"]["count"], 1)
 
 
