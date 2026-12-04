@@ -145,29 +145,111 @@ Run `takt tui` for a live view of the bead graph, agent output, and scheduler st
 
 ![takt TUI](docs/assets/takt-tui.png)
 
-### Key Commands
+### CLI Reference
+
+These examples use the installed `takt` executable. In a source checkout, use `uv run takt`.
+Use `takt <command> --help` or `takt <command> <subcommand> --help` for all options.
+Global options such as `--root <path>` and `--runner codex` go before the command.
+
+#### Project setup and assets
 
 ```bash
-takt --version                           # print installed version
-takt summary                             # counts + next actionable beads
-takt summary --feature-root B0030        # scoped to one feature
-takt bead list --plain                   # all beads as table
-takt bead show <id>                      # single bead details (JSON)
-takt bead graph                          # Mermaid diagram of all beads
-takt bead graph --feature-root <id>      # scoped to one feature
-takt bead graph --output graph.md        # write diagram to file
-takt --runner claude run                 # run all beads to quiescence
-takt --runner claude run --max-workers 4 # parallel workers
-takt retry <bead_id>                     # requeue a blocked bead
-takt merge <bead_id>                     # merge a done feature
-takt merge <bead_id> --skip-rebase       # skip merge-main preflight
-takt merge <bead_id> --skip-tests        # skip test gate
-takt tui                                 # interactive terminal UI
-takt upgrade                             # upgrade takt-managed assets to current bundled version
-takt upgrade --dry-run                   # preview what upgrade would change without writing
-takt asset list                          # show all tracked assets and their status
-takt asset mark-owned <glob>             # protect matching assets from future upgrades
-takt asset unmark-owned <glob>           # re-enable upgrade management for matching assets
+takt --version                         # Print the installed version
+takt init                              # Initialise a project
+takt upgrade                           # Upgrade managed assets
+takt upgrade --dry-run                 # Preview asset changes
+takt asset list                        # List tracked assets and their status
+takt asset mark-owned "templates/**"    # Protect matching assets from upgrades
+takt asset unmark-owned "templates/**"  # Return matching assets to upgrade management
+```
+
+#### Planning, execution, and status
+
+```bash
+takt plan specs/drafts/example.md --write       # Plan a spec and create beads
+takt --runner claude run --max-workers 4        # Run eligible beads with four workers
+takt run --feature-root <feature-id>            # Run only one feature tree
+takt retry <bead-id>                            # Requeue a blocked bead
+takt handoff <bead-id> --to tester --summary "Verify the fix"  # Create a handoff bead
+takt summary                                   # Show counts and next actionable beads
+takt summary --feature-root <feature-id>        # Show status for one feature tree
+takt tui                                       # Open the interactive terminal UI
+takt merge <feature-id>                         # Merge a completed feature into main
+```
+
+See [Working with Specs](#working-with-specs) for planning modes and [Merge Safety](#merge-safety) for merge flags.
+
+#### Beads
+
+```bash
+takt bead create --agent developer --title "Update import" --description "Update the CSV importer"
+takt bead list --plain --status blocked          # List blocked beads
+takt bead show <bead-id> --field status          # Read one field from a bead
+takt bead update <bead-id> --description "Revise the import task"
+takt bead label <bead-id> urgent                 # Add a label
+takt bead unlabel <bead-id> urgent               # Remove a label
+takt bead set-priority <bead-id> high            # Set high priority (use normal to clear it)
+takt bead claims --plain                        # Show active file-scope claims
+takt bead history <bead-id> --limit 10           # Show recent lifecycle events
+takt bead graph --feature-root <feature-id> --output graph.md  # Export a Mermaid graph
+takt bead delete <bead-id>                       # Delete a leaf bead in open, ready, or blocked status
+```
+
+#### Specs and architecture decision records
+
+```bash
+takt spec init                                  # Create the spec directory structure
+takt spec create "CSV export"                    # Create a draft spec
+takt spec list --status draft                    # List draft specs
+takt spec show <spec-id> --full                   # Read a spec
+takt spec set status planned <spec-id>            # Update its lifecycle status
+takt spec set feature-root <feature-id> <spec-id> # Link a feature tree
+takt spec set tags "export,csv" <spec-id>          # Replace its tags
+takt spec set priority high <spec-id>             # Set its priority
+takt spec set description "Export records as CSV" <spec-id>
+takt spec migrate specs/drafts/legacy.md          # Add managed frontmatter to a legacy spec
+takt spec remove <spec-id>                       # Delete a spec
+takt spec validate                               # Check spec integrity
+takt spec search "CSV export"                    # Search specs
+takt spec reindex --check                       # Preview rebuilding the spec search index
+
+takt adr new "Use SQLite for local storage"      # Create a draft ADR
+takt adr list --status approved                  # List approved ADRs
+takt adr show <adr-id>                           # Read an ADR
+takt adr approve <adr-id>                        # Approve a draft ADR
+takt adr reject <adr-id>                         # Reject a draft ADR
+takt adr supersede <adr-id> --by <replacement-id> # Record a replacement decision
+takt adr validate                                # Check ADR integrity
+takt adr search "local storage"                  # Search ADRs
+takt adr reindex --check                         # Preview rebuilding the ADR search index
+```
+
+See the [document lifecycle reference](docs/documents.md) for spec and ADR workflows.
+
+#### Telemetry, audit, and traces
+
+```bash
+takt telemetry --feature-root <feature-id> --days 14  # Aggregate recent run metrics
+takt audit <bead-id> --output audit.md                # Export a feature audit report
+takt trace list --bead <bead-id>                      # List captured traces
+takt trace show <bead-id> --errors                    # Inspect errors in a trace
+takt trace analyze --feature-root <feature-id>        # Analyse traces for a feature tree
+takt trace backfill --bead <bead-id> --dry-run          # Preview capture of missing traces
+```
+
+See the [trace reference](docs/traces.md) for capture, storage, and analysis.
+
+#### Shared memory
+
+```bash
+takt memory init                                 # Initialise the database and embedding model
+takt memory add "Use the shared CSV parser" --namespace global
+takt memory search "CSV parser" --namespace global
+takt memory ingest docs/memory/conventions.md --namespace global
+takt memory delete <entry-id>                    # Delete a memory entry by UUID
+takt memory stats                                # Show memory entry counts
+takt memory namespace list                       # List namespaces
+takt memory namespace show global                # Show recent entries in a namespace
 ```
 
 ### Creating Beads Directly
