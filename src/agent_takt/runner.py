@@ -455,6 +455,8 @@ class CodexAgentRunner(AgentRunner):
                 explicit_model = next(flags, None)
             elif flag.startswith("--model="):
                 explicit_model = flag.removeprefix("--model=")
+            elif flag.startswith("-m"):
+                explicit_model = flag.removeprefix("-m").removeprefix("=")
         if explicit_model is not None:
             return explicit_model, ()
 

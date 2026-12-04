@@ -175,6 +175,8 @@ class TestCodexCommandBuilding(unittest.TestCase):
             ["--model", "flag-model"],
             ["--model=flag-model"],
             ["-m", "flag-model"],
+            ["-mflag-model"],
+            ["-m=flag-model"],
         ]:
             for agent_type in ("planner", "review"):
                 with self.subTest(model_flags=model_flags, agent_type=agent_type):
@@ -187,6 +189,14 @@ class TestCodexCommandBuilding(unittest.TestCase):
                     if agent_type != "planner":
                         self.assertEqual(result.telemetry["model_requested"], "flag-model")
                         self.assertIsNone(result.telemetry["model"])
+
+    def test_worker_reports_attached_short_model_without_configured_fallback(self):
+        for model_flag in ("-mflag-model", "-m=flag-model"):
+            with self.subTest(model_flag=model_flag):
+                backend = BackendConfig(binary="codex", flags=[model_flag])
+                flags, result = self._invoke(backend, "review")
+                self.assertEqual(flags, [model_flag])
+                self.assertEqual(result.telemetry["model_requested"], "flag-model")
 
     def test_command_uses_config_binary_and_flags(self):
         backend = BackendConfig(
