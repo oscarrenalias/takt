@@ -362,8 +362,9 @@ def _execute(
     result.status = status
     result.error = _result_status_error(status, beads)
     unexpected: list[str] = []
+    discovered: list[str] = []
     if not fixture.followups:
-        unexpected = takt_adapter.unexpected_bead_ids(services, sandbox.bead_ids.values())
+        discovered, unexpected = takt_adapter.split_unexpected_beads(services, sandbox.bead_ids.values())
         if unexpected:
             logger.error("unexpected beads created: %s", ", ".join(unexpected))
             result.status = "harness_error"
@@ -371,9 +372,11 @@ def _execute(
 
     # --- artifact collection (failures here are harness errors) ---
     try:
-        bead_dicts = {d["bead_id"]: d for d in takt_adapter.export_beads(services, tree_ids + unexpected)}
+        bead_dicts = {d["bead_id"]: d for d in takt_adapter.export_beads(services, tree_ids + unexpected + discovered)}
         for bead_id in run_ids:
             _write_json(run_dir / "beads" / f"{bead_id}.json", bead_dicts[bead_id])
+        for bead_id in discovered:
+            _write_json(run_dir / "beads" / "discovered" / f"{bead_id}.json", bead_dicts[bead_id])
         trace_events = collect_traces(sandbox.root, tree_ids, run_dir)
         telemetry_artifacts = collect_telemetry(sandbox.root, tree_ids, run_dir)
         capture_prompts(sandbox.root, run_ids, run_dir, logger)
@@ -398,6 +401,7 @@ def _execute(
                 "status": result.status,
                 "artifacts": telemetry_artifacts,
                 "unexpected_beads": unexpected,
+                "discovered_issues": discovered,
             },
             final_diff_path=diff_path,
             sandbox_path=sandbox.root,
