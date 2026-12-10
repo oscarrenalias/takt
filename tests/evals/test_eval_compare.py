@@ -59,9 +59,38 @@ def test_title_and_label_use_suite_title_and_labels():
                 models={"developer": "model-y"}, suite_title="Custom title", suite_question="Does it work?")
     text = reporting.render_compare(a, b)
     first = text.splitlines()[0]
-    assert first == ("# Custom title: baseline · 2026-11-01 · model-x · commit 8eb4983 vs "
-                     "top-placement · 2026-12-01 · model-y · commit 1cbb00c")
+    assert first == "# Custom title: baseline vs top-placement"
+    assert "- **A**: baseline · 2026-11-01 · model-x · commit 8eb4983" in text
+    assert "- **B**: top-placement · 2026-12-01 · model-y · commit 1cbb00c" in text
+    page = html_report.render_compare_html(a, b)
+    assert "<h1>Custom title: baseline vs top-placement</h1>" in page
+    assert "baseline · 2026-11-01 · model-x · commit 8eb4983" in page  # full label only in What changed
+    assert page.count("model-x · commit 8eb4983") == 1
     assert "Does it work?" in text.splitlines()[2]
+
+
+def test_title_uses_commit_when_configuration_names_are_equal():
+    d = reporting.build_compare_data(summary(commit="8eb4983deadbeef"), summary(commit="1cbb00cabc", fp="fp-b"))
+    assert d["title"].endswith("baseline (8eb4983) vs baseline (1cbb00c)")
+
+
+def test_not_meaningful_differences_render_neutral_and_clear_ones_keep_colour():
+    quiet_a = {COST: num(0.139), DONE: bool_agg(20, 25)}
+    quiet_b = {COST: num(0.141), DONE: bool_agg(20, 25)}
+    d = reporting.build_compare_data(summary(metrics=quiet_a), summary(fp="x", metrics=quiet_b))
+    cost = next(x for x in d["answers"] if x["metric"] == COST)
+    assert "no meaningful difference" in cost["text"] and cost["tone"] == "neutral"
+    page = html_report.render_compare_html(summary(metrics=quiet_a), summary(fp="x", metrics=quiet_b))
+    assert 'class="better"' not in page and 'class="worse"' not in page
+    assert 'class="arrow better' not in page and 'class="arrow worse' not in page
+    few_a, few_b = {COST: num(0.10, 2)}, {COST: num(0.20, 2)}
+    row = reporting.build_compare_data(summary(metrics=few_a), summary(fp="x", metrics=few_b))["headline"][0]
+    assert row["arrow"] == "≈" and row["tone"] == "neutral"
+    clear_a = {HIT: bool_agg(5, 25), COST: num(0.10)}
+    clear_b = {HIT: bool_agg(24, 25), COST: num(0.20)}
+    page = html_report.render_compare_html(summary(metrics=clear_a), summary(fp="x", metrics=clear_b))
+    assert '<li class="better">' in page and '<li class="worse">' in page
+    assert 'class="arrow better' in page and 'class="arrow worse' in page
 
 
 def test_title_falls_back_to_suite_descriptor_title_and_question():

@@ -104,7 +104,8 @@ def test_recorded_summaries_compare_and_show_recorded_fields(tmp_path):
     info = {"configurations": [{"name": "baseline", "description": "d", "models": {}, "guardrail_diff": ""}]}
     a = only(history.write_summaries(write_results(tmp_path / "a", [run("main-task", 1, True)], info), tmp_path / "ha", suites))
     text = reporting.render_compare(a, {**a, "configuration": {**a["configuration"], "fingerprint": "other"}})
-    assert text.startswith("# Control suite: baseline · 2026-11-01 · model-x · commit c0ffee1 vs ")
+    assert text.startswith("# Control suite: baseline (c0ffee1) vs ")
+    assert "baseline · 2026-11-01 · model-x · commit c0ffee1" in text
     assert "Does the control exclusion apply?" in text
 
 
