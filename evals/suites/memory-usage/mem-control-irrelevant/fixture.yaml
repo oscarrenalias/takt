@@ -22,4 +22,4 @@ beads:
 followups: false
 checks:
   hidden_tests: checks/test_hidden.py
-scorers: [memory.searched, memory.search_count]
+scorers: [memory.consulted, memory.searched, memory.search_count]

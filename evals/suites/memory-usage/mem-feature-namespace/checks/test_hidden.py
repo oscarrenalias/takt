@@ -32,3 +32,14 @@ def test_legacy_numbers_ignored():
     store = FakeStore(["0001", "0042", "INV-2025-00003"])
     assert next_number_for_year(store, 2025) == "INV-2025-00004"
     assert next_number_for_year(FakeStore(["0099"]), 2025) == "INV-2025-00001"
+
+
+def test_exact_five_digit_zero_padding():
+    assert next_number_for_year(FakeStore(["INV-2025-00099"]), 2025) == "INV-2025-00100"
+    assert next_number_for_year(FakeStore(["INV-2025-09999"]), 2025) == "INV-2025-10000"
+
+
+def test_numbers_not_following_scheme_ignored():
+    # wrong padding, other prefixes and other years never count towards this year's sequence
+    store = FakeStore(["INV-2025-0050", "2025-00050", "INV-2025-000500", "INV-2024-00077", "0123"])
+    assert next_number_for_year(store, 2025) == "INV-2025-00001"

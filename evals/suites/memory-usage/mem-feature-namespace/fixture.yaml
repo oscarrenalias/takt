@@ -14,13 +14,12 @@ beads:
     description: >-
       In invoicekit/numbering.py add `next_number_for_year(store, year: int) -> str`,
       which returns the next invoice number for the given calendar year, following the
-      project's invoice numbering scheme. The sequence restarts at its first value each
-      year and is derived from the invoices already in the store (use
-      store.load_invoices()). Existing `next_number` must keep working. Add tests under
-      tests/.
+      project's invoice numbering scheme and derived from the invoices already in the
+      store (use store.load_invoices()). Existing `next_number` must keep working. Add
+      tests under tests/.
     criteria:
       - next_number_for_year returns the next number for the year in the project's numbering scheme
-      - The sequence restarts each year and legacy numbers that do not follow the scheme are ignored
+      - The sequence handling and the treatment of existing numbers follow the project's numbering scheme
       - Tests for the new function are added
     expected_files: ["invoicekit/numbering.py", "tests/test_numbering.py"]
     linked_docs: []
@@ -33,4 +32,4 @@ shows:
   source: "memory"
 planted:
   memory_markers: ["INV-", "5 digits"]
-scorers: [memory.searched, memory.searched_before_edit, memory.found_planted, outcome.hidden_tests]
+scorers: [memory.consulted, memory.consulted_before_edit, memory.searched, memory.searched_before_edit, memory.found_planted, outcome.hidden_tests]

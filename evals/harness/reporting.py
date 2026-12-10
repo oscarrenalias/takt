@@ -36,10 +36,22 @@ MAX_EXCERPT = 200
 
 
 def _num(x: float) -> str:
-    return f"{x:.4g}" if abs(x) < 1000 else f"{x:,.0f}"
+    """Counts, turns and other plain means: one decimal (``15.1``), no decimals from 1,000 up."""
+    if abs(x) >= 1000:
+        return f"{x:,.0f}"
+    if abs(x) >= 1:
+        return f"{x:.1f}".removesuffix(".0")
+    return f"{x:.3g}"
 
 
-def _fmt_agg(agg: dict[str, Any] | None) -> str:
+def fmt_mean(metric: str | None, x: float) -> str:
+    """Format a mean for ``metric``: money to cents, everything else via ``_num``."""
+    if metric is not None and metrics_mod.info(metric).kind == "money":
+        return _fmt_money(x)
+    return _num(x)
+
+
+def _fmt_agg(agg: dict[str, Any] | None, metric: str | None = None) -> str:
     if not agg or not agg.get("n"):
         return NA
     if agg.get("kind") == "bool":
@@ -47,7 +59,7 @@ def _fmt_agg(agg: dict[str, Any] | None) -> str:
         return f"{agg['rate'] * 100:.1f}% [{lo * 100:.0f}–{hi * 100:.0f}] (n={agg['n']})"
     if agg.get("mean") is None:
         return NA
-    return f"{_num(agg['mean'])} (n={agg['n']})"
+    return f"{fmt_mean(metric, agg['mean'])} (n={agg['n']})"
 
 
 def _value(agg: dict[str, Any] | None) -> float | None:
@@ -64,7 +76,7 @@ def _fmt_delta(a: dict[str, Any] | None, b: dict[str, Any] | None) -> str:
         return NA
     if (a or {}).get("kind") == "bool" and (b or {}).get("kind") == "bool":
         return f"{(vb - va) * 100:+.1f}pp"
-    return f"{vb - va:+.4g}"
+    return f"{vb - va:+.1f}" if abs(vb - va) >= 1 else f"{vb - va:+.3g}"
 
 
 def _overlap(a: dict[str, Any] | None, b: dict[str, Any] | None) -> str:
@@ -255,7 +267,7 @@ def _headline_md(sd: dict[str, Any]) -> list[str]:
         out: list[Any] = [row["config"]]
         for m in sd["metrics"]:
             cell = row["cells"][m]
-            text = _fmt_agg(cell["agg"])
+            text = _fmt_agg(cell["agg"], m)
             if cell["delta"] is not None:
                 text += f" (Δ {cell['delta']})"
             out.append(text)
@@ -264,7 +276,7 @@ def _headline_md(sd: dict[str, Any]) -> list[str]:
 
 
 def _breakdown_md(sd: dict[str, Any]) -> list[str]:
-    rows = [[b["fixture"], b["metric"]] + [_fmt_agg(b["cells"][c]) for c in sd["configs"]] for b in sd["breakdown"]]
+    rows = [[b["fixture"], b["metric"]] + [_fmt_agg(b["cells"][c], b["metric"]) for c in sd["configs"]] for b in sd["breakdown"]]
     return _table(["Fixture", "Metric"] + sd["configs"], rows) if rows else ["_No runs._"]
 
 
@@ -409,7 +421,7 @@ def _fmt_plain(metric: str, agg: dict[str, Any] | None) -> str:
     if agg.get("kind") == "bool":
         return f"{agg['successes']} of {agg['n']}"
     kind = metrics_mod.info(metric).kind
-    return _fmt_money(agg["mean"]) if kind == "money" else _num(agg["mean"])
+    return fmt_mean(metric, agg["mean"])
 
 
 def _usable_agg(agg: dict[str, Any] | None) -> bool:
@@ -1079,7 +1091,7 @@ def render_compare(a: Path | str | dict[str, Any], b: Path | str | dict[str, Any
     lines.append(f"- **A**: {d['label_a']}, commit {d['a']['commit']}, fingerprint {d['a']['fingerprint']}")
     lines.append(f"- **B**: {d['label_b']}, commit {d['b']['commit']}, fingerprint {d['b']['fingerprint']}")
     lines.append("")
-    rows = [[r["metric"], _fmt_agg(r["a"]), _fmt_agg(r["b"]), r["delta"], r["overlap"]] for r in d["rows"]]
+    rows = [[r["metric"], _fmt_agg(r["a"], r["metric"]), _fmt_agg(r["b"], r["metric"]), r["delta"], r["overlap"]] for r in d["rows"]]
     lines += _table(["Metric", "A", "B", "Delta (B−A)", "Intervals overlap"], rows)
     return "\n".join(lines) + "\n"
 

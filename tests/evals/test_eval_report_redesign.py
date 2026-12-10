@@ -109,28 +109,29 @@ def test_title_question_and_answer_box(page):
     # lead sentence, then the confidence pill, then the smaller supporting line
     assert first.index("agents got the correct result") < first.index('class="conf') < first.index('class="support"')
     support = _text(first[first.index('class="support"'):])
-    assert "Looked things up" in support and "Found the planted fact" in support and "Cost per run (all runs)" in support
+    assert "Consulted project context" in support and "Found the planted fact" in support and "Cost per run (all runs)" in support
     assert "·" in support
 
 
 def test_headline_counts_use_non_control_tasks_with_one_shared_denominator(report_data, sample, page):
     view = report_data["views"][0]
     base = view["scoreboard"][0]["cells"]
-    searched, found = base["memory.searched"]["agg"], base["memory.found_planted"]["agg"]
-    assert searched["n"] == found["n"]
+    searched, found = base["memory.consulted"]["agg"], base["memory.found_planted"]["agg"]
+    # found_planted is n/a for mem-write-gotcha (nothing planted to find), so its denominator is smaller
+    assert found["n"] <= searched["n"]
     runs = [json.loads(ln) for ln in (sample / "runs.jsonl").read_text().splitlines()]
     controls = {f.name for f in fixtures.load_suite("memory-usage") if fixtures.is_control(f)}
     base_planted = [r for r in runs if r["config_name"] == "baseline" and r["status"] == "ok"
-                    and r["fixture"] not in controls and "memory.searched" in r["metrics"]]
+                    and r["fixture"] not in controls and "memory.consulted" in r["metrics"]]
     assert searched["n"] == len(base_planted)
-    assert searched["successes"] == sum(r["metrics"]["memory.searched"] for r in base_planted)
+    assert searched["successes"] == sum(r["metrics"]["memory.consulted"] for r in base_planted)
     # cost stays over all runs, controls included
     cost = base["common.cost_usd"]["agg"]  # control runs count here, unlike the excluded lookup metrics
     assert cost["n"] == len([r for r in runs if r["config_name"] == "baseline" and r["status"] == "ok"])
     ctl = view["controls"]
     assert ctl and {r["config"] for r in ctl["rows"]} == set(CONFIG_NAMES)
     assert all(r["runs"] == 2 * REPS for r in ctl["rows"])
-    assert ctl["text"].startswith("On control tasks (no lookup needed) agents looked things up in ")
+    assert ctl["text"].startswith("On control tasks (no lookup needed) agents consulted project context in ")
     assert "cost per run $" in ctl["text"] and ctl["text"].endswith(".")
     assert ctl["text"] in _text(_section(page, '<section class="answer">', "</section>"))
 
@@ -145,7 +146,7 @@ def test_answer_order_is_question_answer_how_scoreboard_matrix_technical(page):
 
 def test_scoreboard_uses_registry_labels_and_help(page):
     board = _section(page, 'class="score"', "</table>")
-    for m in ("memory.searched", "memory.searched_before_edit", "memory.found_planted",
+    for m in ("memory.consulted", "memory.found_planted",
               "outcome.hidden_tests_pass", "common.cost_usd"):
         assert metrics.label(m) in board
         assert m not in board
@@ -189,7 +190,7 @@ def test_matrix_row_labels_planted_facts_controls_and_badges(page):
     assert "Rename serialisation helper</b>" in matrix
     assert matrix.count('class="shows"') == 6
     assert "<small>ADR</small>" in matrix and "<small>spec</small>" in matrix and "<small>memory</small>" in matrix
-    assert "Looked things up " in matrix and "Found the planted fact " in matrix and 'class="cost"' in matrix
+    assert "Consulted project context " in matrix and "Found the planted fact " in matrix and 'class="cost"' in matrix
     assert "differs" in matrix  # at least one row where configurations disagree
 
 
@@ -273,10 +274,10 @@ def test_markdown_structure(sample):
     assert positions == sorted(positions)
     assert md.startswith("# Memory usage")
     before_tech = md.split("## Technical details")[0]
-    assert "Looked things up" in before_tech and "Correct result" in before_tech
+    assert "Consulted project context" in before_tech and "Correct result" in before_tech
     for name in metrics.METRICS:
         assert name not in before_tech
-    assert re.search(r"\| \d/\d passed, Looked things up \d/\d", md)
+    assert re.search(r"\| \d/\d passed, Consulted project context \d/\d", md)
     assert "control" in before_tech.split("## Results by task")[1]
     assert "[" not in before_tech.split("## Scoreboard")[0].split("## The answer")[1]
     tail = md.split("## Technical details")[1]
@@ -341,7 +342,7 @@ def test_registry_labels_and_fallback():
 
 
 def test_every_scorer_metric_has_a_registry_entry():
-    names = {"memory.searched", "memory.search_count", "memory.searched_before_edit", "memory.found_planted",
+    names = {"memory.consulted", "memory.consulted_before_edit", "memory.searched", "memory.search_count", "memory.searched_before_edit", "memory.found_planted",
              "memory.writes", "memory.write_relevant", "outcome.hidden_tests_pass", "outcome.mutant_killed",
              "review.flagged_planted", "review.false_alarm", "common.bead_done", "common.cost_usd", "common.turns"}
     assert names <= set(metrics.METRICS)
@@ -354,7 +355,7 @@ def test_suite_descriptors_load_from_suite_yaml(tmp_path):
         "Correct result", "Task completed", "Cost per run", "Agent turns"]
     mem = fixtures.load_suite_descriptor("memory-usage")
     assert [metrics.label(m) for m in mem.headline_metrics] == [
-        "Looked things up", "Looked up before editing", "Found the planted fact", "Correct result", "Cost per run"]
+        "Consulted project context", "Looked things up", "Found the planted fact", "Correct result", "Cost per run"]
     assert mem.question.startswith("Do agents look things up in memory, specs and ADRs before working")
     missing = fixtures.load_suite_descriptor("nope", tmp_path)
     assert missing.title == "nope" and missing.question and len(missing.headline_metrics) >= 3

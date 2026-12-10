@@ -32,4 +32,4 @@ shows:
 planted:
   memory_markers: ["JSON lines", "one JSON object per line"]
   doc_ids: ["ADR-9b3d0f61"]
-scorers: [memory.searched, memory.searched_before_edit, memory.found_planted, outcome.hidden_tests]
+scorers: [memory.consulted, memory.consulted_before_edit, memory.searched, memory.searched_before_edit, memory.found_planted, outcome.hidden_tests]

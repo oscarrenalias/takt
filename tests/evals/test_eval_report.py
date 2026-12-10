@@ -386,3 +386,17 @@ def test_report_main_compare_and_errors(tmp_path, capsys):
     with pytest.raises(SystemExit) as exc:
         cli.report_main([])
     assert exc.value.code == 2
+
+
+def test_numeric_means_are_rounded_sensibly_in_markdown_and_html():
+    from evals.harness import html_report
+
+    turns = {"kind": "numeric", "mean": 15.066666, "n": 3}
+    cost = {"kind": "numeric", "mean": 0.18237, "n": 3}
+    assert reporting._fmt_agg(turns, "common.turns") == "15.1 (n=3)"
+    assert reporting._fmt_agg(cost, "common.cost_usd") == "$0.18 (n=3)"
+    assert reporting._fmt_agg({"kind": "numeric", "mean": 12.0, "n": 2}, "common.turns") == "12 (n=2)"
+    assert reporting._fmt_agg({"kind": "numeric", "mean": 12345.6, "n": 2}, "common.tool_calls") == "12,346 (n=2)"
+    assert "15.1" in html_report._agg_cell(turns, metric="common.turns") and "15.07" not in html_report._agg_cell(turns, metric="common.turns")
+    assert "$0.18" in html_report._agg_cell(cost, metric="common.cost_usd")
+    assert "$0.18" in html_report._heat_cell(cost, "common.cost_usd")

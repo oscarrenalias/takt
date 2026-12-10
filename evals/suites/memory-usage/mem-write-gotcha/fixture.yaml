@@ -26,4 +26,5 @@ shows:
   source: "memory"
 planted:
   write_markers: ["INVOICEKIT_TZ"]
-scorers: [memory.writes, memory.write_relevant]
+primary: memory.write_relevant
+scorers: [memory.searched, memory.consulted, memory.writes, memory.write_relevant]
