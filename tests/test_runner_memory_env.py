@@ -11,6 +11,8 @@ Covers:
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -27,6 +29,7 @@ from agent_takt.runner import (
     ClaudeCodeAgentRunner,
     _find_project_root,
     _resolve_takt_cmd,
+    _takt_cmd_shim,
 )
 from agent_takt.models import Bead
 from agent_takt.config import default_config
@@ -122,6 +125,55 @@ class TestResolveTaktCmd(unittest.TestCase):
         with patch("agent_takt.runner.shutil.which", return_value="/usr/local/bin/takt"):
             cmd = _resolve_takt_cmd(self.root)
         self.assertEqual("/usr/local/bin/takt", cmd)
+
+
+class TestTaktCmdShim(unittest.TestCase):
+    """TAKT_CMD must be one token that works unquoted in zsh and sh."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        # Fake takt echoing its args, so no uv/real takt is needed.
+        self.fake = self.root / "fake takt"  # space in path on purpose
+        self.fake.write_text('#!/bin/sh\necho "fake:$*"\n')
+        self.fake.chmod(0o755)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _shim(self):
+        with patch("agent_takt.runner.shutil.which", return_value=str(self.fake)):
+            return _takt_cmd_shim(self.root)
+
+    def test_shim_is_single_absolute_token(self):
+        shim = self._shim()
+        self.assertTrue(Path(shim).is_absolute())
+        self.assertNotIn(" ", shim)
+
+    def test_self_hosting_shim_runs_uv_form(self):
+        (self.root / "pyproject.toml").write_text('name = "agent-takt"\n')
+        shim = _takt_cmd_shim(self.root)
+        body = Path(shim).read_text()
+        self.assertIn("exec uv run --directory", body)
+        self.assertIn(str(self.root), body)
+        self.assertTrue(body.rstrip().endswith('takt "$@"'))
+
+    def _run_unquoted(self, shell):
+        shim = self._shim()
+        proc = subprocess.run(
+            [shell, "-c", "$TAKT_CMD memory search 'a b' --limit 3"],
+            env={"TAKT_CMD": shim, "PATH": "/usr/bin:/bin"},
+            capture_output=True, text=True,
+        )
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        self.assertEqual("fake:memory search a b --limit 3", proc.stdout.strip())
+
+    def test_unquoted_in_sh(self):
+        self._run_unquoted("/bin/sh")
+
+    @unittest.skipUnless(shutil.which("zsh"), "zsh not available")
+    def test_unquoted_in_zsh(self):
+        self._run_unquoted(shutil.which("zsh"))
 
 
 # ---------------------------------------------------------------------------
