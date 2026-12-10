@@ -63,6 +63,7 @@ agent_takt_fleet = [
 ]
 
 [tool.pytest.ini_options]
+pythonpath = ["."]
 timeout = 120
 timeout_method = "thread"
 markers = [
