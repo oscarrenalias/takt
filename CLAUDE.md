@@ -14,7 +14,7 @@ uv run takt --runner claude run                   # run all beads to quiescence 
 uv run takt tui                                   # interactive terminal UI
 uv run takt audit <bead_id>                       # feature audit report (--json, --output FILE)
 uv run python evals/run.py --suite smoke --dry-run # agent eval harness: run a suite (--list, --config, --reps, --record)
-uv run python evals/report.py <results_dir>       # render an eval report (--compare A.json B.json for history)
+uv run python evals/report.py <results_dir>       # render an eval report: report.md + self-contained report.html (--format md|html|both, --open; --compare A.json B.json [--html-out FILE])
 ```
 
 ## Project Layout

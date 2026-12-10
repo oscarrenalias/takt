@@ -20,6 +20,12 @@ from evals.harness.stats import aggregate_runs, intervals_overlap
 NA = "n/a"
 BASELINE_NAME = "baseline"
 BEAD_DONE = "common.bead_done"
+COST = "common.cost_usd"
+TURNS = "common.turns"
+LOWER_IS_BETTER = frozenset({
+    COST, TURNS, "common.wall_clock_s", "common.tool_calls", "common.tool_errors",
+    "common.read_outside_sandbox", "review.false_alarm",
+})
 MAX_TOOL_CALLS = 10
 MAX_EXCERPT = 200
 MAX_OUTPUT = 2000
@@ -138,74 +144,126 @@ def _baseline(configs: list[str]) -> str | None:
     return BASELINE_NAME if BASELINE_NAME in configs else configs[0]
 
 
-def _header(runs: list[RunResult], info: dict[str, Any], configs: list[str]) -> list[str]:
+def build_header_data(runs: list[RunResult], info: dict[str, Any], configs: list[str]) -> dict[str, Any]:
+    """Plain-data header: eval id, commits, configurations, models, runner, status counts, cost."""
     eval_id = runs[0].eval_id if runs else info.get("eval_id", "unknown")
-    commits = sorted({r.takt_commit for r in runs if r.takt_commit})
     counts = Counter(r.status for r in runs)
     cost = 0.0
     any_cost = False
     for r in runs:
-        c = r.metrics.get("common.cost_usd")
+        c = r.metrics.get(COST)
         if isinstance(c, (int, float)) and not isinstance(c, bool):
             cost += float(c)
             any_cost = True
-    models = sorted({m for r in runs for m in r.models.values() if m})
-    lines = [f"# Eval report {eval_id}", ""]
-    lines.append(f"- **Eval id**: {eval_id}")
-    lines.append(f"- **takt commit**: {', '.join(commits) or NA}")
-    lines.append("- **Configurations**:")
-    for name in configs:
-        fps = sorted({r.config_fingerprint for r in runs if r.config_name == name})
-        lines.append(f"  - {name} (fingerprint {', '.join(fps) or NA})")
-    lines.append(f"- **Models**: {', '.join(models) or NA}")
     ordered = [s for s in RUN_STATUSES] + sorted(s for s in counts if s not in RUN_STATUSES)
+    return {
+        "eval_id": eval_id,
+        "commits": sorted({r.takt_commit for r in runs if r.takt_commit}),
+        "date": info.get("started_at"),
+        "configs": [
+            {"name": n, "fingerprints": sorted({r.config_fingerprint for r in runs if r.config_name == n})}
+            for n in configs
+        ],
+        "models": sorted({m for r in runs for m in r.models.values() if m}),
+        "runners": sorted({r.runner for r in runs if r.runner}),
+        "total_runs": len(runs),
+        "status_counts": [(s, counts.get(s, 0)) for s in ordered],
+        "total_cost": cost if any_cost else None,
+    }
+
+
+def _header(h: dict[str, Any], baseline: str | None) -> list[str]:
+    lines = [f"# Eval report {h['eval_id']}", ""]
+    lines.append(f"- **Eval id**: {h['eval_id']}")
+    lines.append(f"- **takt commit**: {', '.join(h['commits']) or NA}")
+    lines.append("- **Configurations**:")
+    for c in h["configs"]:
+        lines.append(f"  - {c['name']} (fingerprint {', '.join(c['fingerprints']) or NA})")
+    lines.append(f"- **Models**: {', '.join(h['models']) or NA}")
     lines.append(
-        f"- **Runs**: {len(runs)} total — " + ", ".join(f"{s}={counts.get(s, 0)}" for s in ordered)
+        f"- **Runs**: {h['total_runs']} total — " + ", ".join(f"{s}={n}" for s, n in h["status_counts"])
     )
-    lines.append(f"- **Total cost**: {'$' + format(cost, '.2f') if any_cost else NA}")
+    cost = h["total_cost"]
+    lines.append(f"- **Total cost**: {'$' + format(cost, '.2f') if cost is not None else NA}")
+    if baseline:
+        lines.append(f"- **Baseline configuration**: {baseline}")
     return lines
 
 
-def _headline(suite: str, runs: list[RunResult], configs: list[str], baseline: str | None,
-              fixture_scorers: dict[str, list[str]]) -> list[str]:
-    agg = aggregate_runs(runs)  # excludes harness_error
+def delta_tone(a: dict[str, Any] | None, b: dict[str, Any] | None, metric: str) -> str:
+    """``better`` / ``worse`` / ``neutral`` for b relative to a (lower is better for cost-like metrics)."""
+    va, vb = _value(a), _value(b)
+    if va is None or vb is None or va == vb:
+        return "neutral"
+    is_bool = (a or {}).get("kind") == "bool" and (b or {}).get("kind") == "bool"
+    if not is_bool and metric not in LOWER_IS_BETTER:
+        return "neutral"
+    up = vb > va
+    if metric in LOWER_IS_BETTER:
+        up = not up
+    return "better" if up else "worse"
+
+
+def headline_metrics(observed: set[str]) -> list[str]:
+    """Key metrics in display order; bead_done first, cost and turns always last."""
+    middle = sorted(observed - {BEAD_DONE, COST, TURNS})
+    return [BEAD_DONE] + middle + [COST, TURNS]
+
+
+def build_suite_data(suite: str, runs: list[RunResult], configs: list[str], baseline: str | None,
+                     fixture_scorers: dict[str, list[str]]) -> dict[str, Any]:
+    """Headline rows (configs as rows) and the per-fixture breakdown for one suite.
+
+    ``runs`` must already exclude harness_error runs.
+    """
+    agg = aggregate_runs(runs)
+    by_fx = aggregate_runs(runs, by_fixture=True)
     observed: dict[str, set[str]] = {}
     for r in runs:
         observed.setdefault(r.fixture, set()).update(r.metrics)
-    metrics: set[str] = set()
+    keys: set[str] = set()
     for fixture, obs in observed.items():
         scorers = fixture_scorers.get(fixture) if fixture_scorers else None
-        metrics.update(_key_metrics(scorers, obs))
-    suite_configs = [c for c in configs if (suite, c) in agg or any(r.config_name == c for r in runs)]
-    headers = ["Metric"]
-    for c in suite_configs:
-        headers.append(c)
-        if baseline and c != baseline:
-            headers.append(f"Δ vs {baseline}")
-    rows = []
-    for m in sorted(metrics):
-        row: list[Any] = [m]
-        base_agg = agg.get((suite, baseline), {}).get(m) if baseline else None
-        for c in suite_configs:
-            a = agg.get((suite, c), {}).get(m)
-            row.append(_fmt_agg(a))
-            if baseline and c != baseline:
-                row.append(_fmt_delta(base_agg, a))
-        rows.append(row)
-    return _table(headers, rows) if rows else ["_No metrics recorded._"]
-
-
-def _breakdown(suite: str, runs: list[RunResult], configs: list[str],
-               fixture_scorers: dict[str, list[str]]) -> list[str]:
-    agg = aggregate_runs(runs, by_fixture=True)
-    fixtures = sorted({r.fixture for r in runs})
+        keys.update(_key_metrics(scorers, obs))
+    metrics = headline_metrics(keys)
     suite_configs = [c for c in configs if any(r.config_name == c for r in runs)]
     rows = []
-    for fx in fixtures:
-        observed = {m for r in runs if r.fixture == fx for m in r.metrics}
-        for m in _key_metrics(fixture_scorers.get(fx) if fixture_scorers else None, observed):
-            rows.append([fx, m] + [_fmt_agg(agg.get((suite, c, fx), {}).get(m)) for c in suite_configs])
-    return _table(["Fixture", "Metric"] + suite_configs, rows) if rows else ["_No runs._"]
+    for c in suite_configs:
+        cells = {}
+        for m in metrics:
+            a = agg.get((suite, c), {}).get(m)
+            cell: dict[str, Any] = {"agg": a, "delta": None, "tone": "neutral"}
+            if baseline and c != baseline:
+                base = agg.get((suite, baseline), {}).get(m)
+                cell["delta"] = _fmt_delta(base, a)
+                cell["tone"] = delta_tone(base, a, m)
+            cells[m] = cell
+        rows.append({"config": c, "is_baseline": c == baseline, "cells": cells})
+    breakdown = []
+    for fx in sorted({r.fixture for r in runs}):
+        for m in _key_metrics(fixture_scorers.get(fx) if fixture_scorers else None, observed.get(fx, set())):
+            breakdown.append({"fixture": fx, "metric": m,
+                              "cells": {c: by_fx.get((suite, c, fx), {}).get(m) for c in suite_configs}})
+    return {"suite": suite, "metrics": metrics, "configs": suite_configs, "rows": rows, "breakdown": breakdown}
+
+
+def _headline_md(sd: dict[str, Any]) -> list[str]:
+    rows = []
+    for row in sd["rows"]:
+        out: list[Any] = [row["config"]]
+        for m in sd["metrics"]:
+            cell = row["cells"][m]
+            text = _fmt_agg(cell["agg"])
+            if cell["delta"] is not None:
+                text += f" (Δ {cell['delta']})"
+            out.append(text)
+        rows.append(out)
+    return _table(["Configuration"] + sd["metrics"], rows) if rows else ["_No runs._"]
+
+
+def _breakdown_md(sd: dict[str, Any]) -> list[str]:
+    rows = [[b["fixture"], b["metric"]] + [_fmt_agg(b["cells"][c]) for c in sd["configs"]] for b in sd["breakdown"]]
+    return _table(["Fixture", "Metric"] + sd["configs"], rows) if rows else ["_No runs._"]
 
 
 def _run_dir(results_dir: Path, run: RunResult) -> Path | None:
@@ -303,9 +361,10 @@ def _failed_metrics(run: RunResult, keys: list[str]) -> list[str]:
     return [m for m in keys if run.metrics.get(m) is False]
 
 
-def _drilldown(results_dir: Path, runs: list[RunResult],
-               fixture_scorers: dict[str, list[str]]) -> list[str]:
-    lines: list[str] = []
+def build_failures(results_dir: Path, runs: list[RunResult],
+                   fixture_scorers: dict[str, list[str]]) -> list[dict[str, Any]]:
+    """One plain-data entry per run with at least one failed key metric."""
+    out: list[dict[str, Any]] = []
     for r in runs:
         scorers = fixture_scorers.get(r.fixture) if fixture_scorers else None
         failed = _failed_metrics(r, _key_metrics(scorers, set(r.metrics)))
@@ -313,58 +372,85 @@ def _drilldown(results_dir: Path, runs: list[RunResult],
             continue
         run_dir = _run_dir(results_dir, r)
         events = _read_events(run_dir)
-        lines += [f"### {r.suite} / {r.fixture} / {r.config_name} / rep {r.rep}", ""]
-        lines.append(f"- **Status**: {r.status}")
-        lines.append(f"- **Failed metrics**: {', '.join(failed)}")
-        lines.append(f"- **Artifact path**: {r.artifact_path or NA}")
+        out.append({
+            "suite": r.suite, "fixture": r.fixture, "config": r.config_name, "rep": r.rep,
+            "status": r.status, "failed": failed, "artifact_path": r.artifact_path, "run_dir": run_dir,
+            "codex": r.runner == "codex", "has_events": bool(events),
+            "tool_calls": [(str(ev.get("tool", "?")), _excerpt(_call_target(ev))) for ev in events[:MAX_TOOL_CALLS]],
+            "searches": [(_excerpt(c), _excerpt(res)) for c, res in _search_commands(events)],
+            "hidden": [(n, t[:MAX_OUTPUT]) for n, t in _hidden_output(run_dir)],
+        })
+    return out
+
+
+def _drilldown(failures: list[dict[str, Any]]) -> list[str]:
+    lines: list[str] = []
+    for f in failures:
+        lines += [f"### {f['suite']} / {f['fixture']} / {f['config']} / rep {f['rep']}", ""]
+        lines.append(f"- **Status**: {f['status']}")
+        lines.append(f"- **Failed metrics**: {', '.join(f['failed'])}")
+        lines.append(f"- **Artifact path**: {f['artifact_path'] or NA}")
         lines += ["", f"**First {MAX_TOOL_CALLS} tool calls**", ""]
-        if r.runner == "codex" or not events:
-            lines.append(NA if r.runner == "codex" else "_no trace events available_")
+        if f["codex"] or not f["has_events"]:
+            lines.append(NA if f["codex"] else "_no trace events available_")
         else:
-            for i, ev in enumerate(events[:MAX_TOOL_CALLS], 1):
-                lines.append(f"{i}. `{ev.get('tool', '?')}` {_excerpt(_call_target(ev))}")
+            for i, (tool, target) in enumerate(f["tool_calls"], 1):
+                lines.append(f"{i}. `{tool}` {target}")
         lines += ["", "**Search queries**", ""]
-        searches = _search_commands(events)
-        if searches:
-            for cmd, result in searches:
-                lines.append(f"- `{_excerpt(cmd)}` → {_excerpt(result) or '(no result excerpt)'}")
+        if f["searches"]:
+            for cmd, result in f["searches"]:
+                lines.append(f"- `{cmd}` → {result or '(no result excerpt)'}")
         else:
-            lines.append(NA if r.runner == "codex" else "_none_")
+            lines.append(NA if f["codex"] else "_none_")
         lines += ["", "**Hidden-check output**", ""]
-        outputs = _hidden_output(run_dir)
-        if outputs:
-            for name, text in outputs:
-                lines += [f"`{name}`:", "```", text[:MAX_OUTPUT], "```"]
+        if f["hidden"]:
+            for name, text in f["hidden"]:
+                lines += [f"`{name}`:", "```", text, "```"]
         else:
             lines.append("_none_")
         lines.append("")
     return lines or ["_No failing runs._"]
 
 
-def render_report(results_dir: Path | str, suites_dir: Path | str | None = None) -> str:
-    """Render the Markdown report for a results directory."""
+def build_report_data(results_dir: Path | str, suites_dir: Path | str | None = None) -> dict[str, Any]:
+    """All numbers of a report as plain data; both renderers format from this."""
     results_dir = Path(results_dir)
     runs, info = read_runs(results_dir)
     sdir = Path(suites_dir) if suites_dir is not None else None
     configs = _config_order(runs, info)
     baseline = _baseline(configs)
-    lines = _header(runs, info, configs)
-    if baseline:
-        lines.append(f"- **Baseline configuration**: {baseline}")
     scored = [r for r in runs if r.status != "harness_error"]
+    suites = []
+    failures: list[dict[str, Any]] = []
     for suite in sorted({r.suite for r in runs}):
+        fs = _fixture_scorers(suite, sdir)
         suite_runs = [r for r in scored if r.suite == suite]
-        fs = _fixture_scorers(suite, sdir)
+        suites.append(build_suite_data(suite, suite_runs, configs, baseline, fs))
+        failures += build_failures(results_dir, suite_runs, fs)
+    return {
+        "results_dir": results_dir,
+        "header": build_header_data(runs, info, configs),
+        "baseline": baseline,
+        "suites": suites,
+        "failures": failures,
+        "errors": [r for r in runs if r.status == "harness_error"],
+    }
+
+
+def render_report(results_dir: Path | str, suites_dir: Path | str | None = None) -> str:
+    """Render the Markdown report for a results directory."""
+    data = build_report_data(results_dir, suites_dir)
+    lines = _header(data["header"], data["baseline"])
+    for sd in data["suites"]:
+        suite = sd["suite"]
         lines += ["", f"## Suite: {suite}", "", "Rates exclude harness_error runs.", ""]
-        lines += _headline(suite, suite_runs, configs, baseline, fs)
+        lines += _headline_md(sd)
         lines += ["", f"### Per-fixture breakdown ({suite})", ""]
-        lines += _breakdown(suite, suite_runs, configs, fs)
+        lines += _breakdown_md(sd)
     lines += ["", "## Failure drill-down", ""]
-    for suite in sorted({r.suite for r in scored}):
-        fs = _fixture_scorers(suite, sdir)
-        lines += _drilldown(results_dir, [r for r in scored if r.suite == suite], fs)
+    lines += _drilldown(data["failures"])
     lines += ["", "## Harness errors", ""]
-    errors = [r for r in runs if r.status == "harness_error"]
+    errors = data["errors"]
     if errors:
         lines += _table(
             ["Suite", "Fixture", "Config", "Rep", "Error"],
@@ -389,35 +475,47 @@ def _label(s: dict[str, Any]) -> str:
     return f"{cfg.get('name', '?')} ({s.get('eval_id', '?')})"
 
 
-def render_compare(a: Path | str | dict[str, Any], b: Path | str | dict[str, Any]) -> str:
-    """Compare two history summaries: per metric A, B, delta and interval overlap."""
+def build_compare_data(a: Path | str | dict[str, Any], b: Path | str | dict[str, Any]) -> dict[str, Any]:
+    """Plain data for a two-summary comparison (shared by Markdown and HTML)."""
     sa, sb = _summary(a), _summary(b)
-    lines = [f"# Eval comparison: {_label(sa)} vs {_label(sb)}", ""]
     warnings: list[str] = []
     if sa.get("suite") != sb.get("suite"):
         warnings.append(f"summaries are for different suites: {sa.get('suite')} vs {sb.get('suite')}")
     fa, fb = set(sa.get("fixtures") or []), set(sb.get("fixtures") or [])
     if fa != fb:
-        diff = sorted(fa ^ fb)
-        warnings.append(f"fixture sets differ (only in one summary: {', '.join(diff)})")
+        warnings.append(f"fixture sets differ (only in one summary: {', '.join(sorted(fa ^ fb))})")
     fpa = (sa.get("configuration") or {}).get("fingerprint")
     fpb = (sb.get("configuration") or {}).get("fingerprint")
     if fpa and fpa == fpb:
         warnings.append(f"configuration fingerprints are identical ({fpa}); nothing changed between A and B")
-    for w in warnings:
-        lines.append(f"> **Warning**: {w}")
-    if warnings:
-        lines.append("")
-    lines.append(f"- **A**: {_label(sa)}, commit {sa.get('takt_commit', NA)}, fingerprint {fpa or NA}")
-    lines.append(f"- **B**: {_label(sb)}, commit {sb.get('takt_commit', NA)}, fingerprint {fpb or NA}")
-    lines.append("")
     ma, mb = sa.get("metrics") or {}, sb.get("metrics") or {}
     rows = []
     for m in sorted(set(ma) | set(mb)):
         x, y = ma.get(m), mb.get(m)
-        rows.append([m, _fmt_agg(x), _fmt_agg(y), _fmt_delta(x, y), _overlap(x, y)])
+        rows.append({"metric": m, "a": x, "b": y, "delta": _fmt_delta(x, y), "tone": delta_tone(x, y, m),
+                     "overlap": _overlap(x, y)})
+    return {
+        "label_a": _label(sa), "label_b": _label(sb), "warnings": warnings,
+        "a": {"commit": sa.get("takt_commit", NA), "fingerprint": fpa or NA},
+        "b": {"commit": sb.get("takt_commit", NA), "fingerprint": fpb or NA},
+        "rows": rows,
+    }
+
+
+def render_compare(a: Path | str | dict[str, Any], b: Path | str | dict[str, Any]) -> str:
+    """Compare two history summaries: per metric A, B, delta and interval overlap."""
+    d = build_compare_data(a, b)
+    lines = [f"# Eval comparison: {d['label_a']} vs {d['label_b']}", ""]
+    for w in d["warnings"]:
+        lines.append(f"> **Warning**: {w}")
+    if d["warnings"]:
+        lines.append("")
+    lines.append(f"- **A**: {d['label_a']}, commit {d['a']['commit']}, fingerprint {d['a']['fingerprint']}")
+    lines.append(f"- **B**: {d['label_b']}, commit {d['b']['commit']}, fingerprint {d['b']['fingerprint']}")
+    lines.append("")
+    rows = [[r["metric"], _fmt_agg(r["a"]), _fmt_agg(r["b"]), r["delta"], r["overlap"]] for r in d["rows"]]
     lines += _table(["Metric", "A", "B", "Delta (B−A)", "Intervals overlap"], rows)
     return "\n".join(lines) + "\n"
 
 
-__all__ = ["render_compare", "render_report"]
+__all__ = ["build_compare_data", "build_report_data", "render_compare", "render_report"]

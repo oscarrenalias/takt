@@ -67,13 +67,13 @@ Runs call real models. **There is no spending cap.** Cost scales with `fixtures 
 
 ## Reading reports
 
-`run.py` writes `report.md` automatically. Re-render one (or an older results directory) with:
+`run.py` writes `report.md` and a self-contained `report.html` (inline CSS and SVG, no external assets, works offline via `file://`, light and dark mode) automatically. Re-render one (or an older results directory) with:
 
 ```bash
 uv run python evals/report.py evals/results/<eval-id>
 ```
 
-A report has a header (eval id, matrix, total cost), then per suite a headline table of the fixture's key metrics per configuration with the delta against the baseline and whether the confidence intervals overlap, a per-fixture breakdown, and a drill-down for failing runs (search commands issued, hidden-test output, failed metrics). Metrics with no usable values show `n/a`. Runs with status `harness_error` (the harness itself failed, not the agent) are excluded from aggregates and counted separately.
+`report.py` takes `--format md|html|both` (default `both`) and `--open` (open `report.html` with `open`/`xdg-open`; a missing opener is ignored). The HTML drill-down links to each run's artifacts relative to the results directory, so open it from there. A report has a header (eval id, matrix, total cost), then per suite a headline table with configurations as rows and the suite's key metrics plus `common.bead_done`, `common.cost_usd` and `common.turns` as columns (rates with 95% Wilson intervals, deltas against the baseline; for cost and turns lower is better), a per-fixture breakdown, and a drill-down for failing runs (search commands issued, hidden-test output, failed metrics). Metrics with no usable values show `n/a`. Runs with status `harness_error` (the harness itself failed, not the agent) are excluded from aggregates and counted separately.
 
 Always-on metrics (`common.*`): `status`, `cost_usd`, `turns`, `wall_clock_s`, `tool_calls`, `tool_errors`, `bead_done`, `verdict`, `criteria_met/unmet/descoped`, `target_tests_pass`, `read_outside_sandbox`. Fixtures add scorers via their `scorers:` list: `outcome.hidden_tests`, `outcome.mutant_killed`, `memory.searched`, `memory.search_count`, `memory.searched_before_edit`, `memory.found_planted`, `memory.writes`, `memory.write_relevant`, `review.flagged_planted`, `review.false_alarm`.
 
@@ -85,6 +85,7 @@ Compare two recorded summaries (for example before and after a guardrail change)
 
 ```bash
 uv run python evals/report.py --compare evals/history/<a>.json evals/history/<b>.json
+uv run python evals/report.py --compare <a>.json <b>.json --html-out compare.html   # also write an HTML page
 ```
 
 ## Extending

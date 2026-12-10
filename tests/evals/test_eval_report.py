@@ -146,7 +146,7 @@ def test_report_excludes_harness_errors_from_rates(tmp_path):
     runs.append(_run(status="harness_error", rep=4, error="sandbox exploded", metrics={"common.bead_done": False}))
     write_results(tmp_path, runs, {"matrix": {"configs": ["baseline"]}})
     text = reporting.render_report(results)
-    row = next(ln for ln in text.splitlines() if ln.startswith("| common.bead_done"))
+    row = next(ln for ln in text.splitlines() if ln.startswith("| baseline"))
     assert "66.7%" in row and "(n=3)" in row
     errors = text.split("## Harness errors", 1)[1]
     assert "sandbox exploded" in errors and "f1" in errors
@@ -161,7 +161,7 @@ def test_report_baseline_choice_and_na_for_codex(tmp_path):
     d = write_results(tmp_path, runs, {"matrix": {"configs": ["zeta", "alpha"]}})
     text = reporting.render_report(d)
     assert "**Baseline configuration**: zeta" in text  # no 'baseline' config -> first listed
-    codex_row = next(ln for ln in text.splitlines() if ln.startswith("| common.tool_calls"))
+    codex_row = next(ln for ln in text.splitlines() if ln.startswith("| zeta"))
     assert "n/a" in codex_row
     runs.append(_run(config="baseline", metrics={"common.bead_done": True}))
     d2 = write_results(tmp_path / "x", runs, None)
@@ -371,7 +371,8 @@ def test_record_writes_history_and_report_main_roundtrip(tmp_path, capsys, stub_
     assert cli.report_main([str(eval_dir)]) == 0
     out = capsys.readouterr().out
     assert out.startswith("# Eval report")
-    assert (eval_dir / "report.md").read_text(encoding="utf-8") == out
+    assert (eval_dir / "report.md").read_text(encoding="utf-8") in out
+    assert (eval_dir / "report.html").is_file() and "report.html" in out
 
 
 def test_report_main_compare_and_errors(tmp_path, capsys):
