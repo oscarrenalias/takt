@@ -161,6 +161,20 @@ def test_config_overrides_deep_merge_nested_scheduler_keys(tmp_path):
     assert cfg.config_overrides["common"]["scheduler"] == {"max_transient_retries": 3}  # input not mutated
 
 
+def test_generate_config_applies_repo_models_when_configuration_has_none(tmp_path):
+    cfg = Configuration(name="x")
+    data = sandbox.generate_config(cfg, tmp_path, repo_root=REPO_ROOT)
+    repo_cfg = load_config(REPO_ROOT)
+    backend = data[cfg.runner]
+    assert backend["model_default"] == repo_cfg.backend(cfg.runner).model_default
+    assert backend["model_by_agent"] == dict(repo_cfg.backend(cfg.runner).model_by_agent or {})
+    # configuration-specified models win over the repo's
+    over = sandbox.generate_config(
+        Configuration(name="y", model_by_agent={"developer": "custom"}), tmp_path, repo_root=REPO_ROOT
+    )
+    assert over[cfg.runner]["model_by_agent"]["developer"] == "custom"
+
+
 def test_generate_config_unknown_runner_raises_keyerror(tmp_path):
     with pytest.raises(KeyError):
         sandbox.generate_config(Configuration(name="x", runner="nonexistent"), tmp_path)

@@ -112,13 +112,26 @@ def generate_config(
     configuration: Configuration,
     templates_dir: Path,
     memory_cache_dir: Path | str | None = None,
+    repo_root: Path | None = None,
 ) -> dict[str, Any]:
-    """Build the sandbox ``.takt/config.yaml`` content as a dict."""
+    """Build the sandbox ``.takt/config.yaml`` content as a dict.
+
+    Models a configuration does not set fall back to the repo's resolved
+    ``model_default`` / ``model_by_agent`` (spec change 2), so the agents run on
+    the same models the fingerprint and ``RunResult.models`` report.
+    """
     runner = configuration.runner
     defaults = default_config()
     backend = dataclasses.asdict(defaults.backend(runner))
-    backend["model_default"] = configuration.model_default
-    backend["model_by_agent"] = dict(configuration.model_by_agent)
+    root = repo_root or REPO_ROOT
+    try:
+        repo_backend = load_config(root).backend(runner)
+    except Exception:
+        repo_backend = defaults.backend(runner)
+    backend["model_default"] = configuration.model_default or repo_backend.model_default
+    by_agent = dict(repo_backend.model_by_agent or {})
+    by_agent.update(configuration.model_by_agent)
+    backend["model_by_agent"] = by_agent
 
     if memory_cache_dir is None:
         memory_cache_dir = Path.home() / ".cache" / "agent-takt" / "models"
@@ -147,11 +160,12 @@ def write_config(
     configuration: Configuration,
     templates_dir: Path,
     memory_cache_dir: Path | str | None = None,
+    repo_root: Path | None = None,
 ) -> Path:
     """Write ``<sandbox_root>/.takt/config.yaml`` and return its path."""
     path = Path(sandbox_root) / ".takt" / "config.yaml"
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = generate_config(configuration, templates_dir, memory_cache_dir)
+    data = generate_config(configuration, templates_dir, memory_cache_dir, repo_root)
     path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     return path
 
@@ -305,7 +319,7 @@ def build(
             configuration, root / ".takt" / "eval-templates", repo
         )
         sandbox.memory_cache_dir = operator_memory_cache_dir(repo)
-        write_config(root, configuration, sandbox.templates_dir, sandbox.memory_cache_dir)
+        write_config(root, configuration, sandbox.templates_dir, sandbox.memory_cache_dir, repo)
         sandbox.memory_db = root / ".takt" / "memory" / "memory.db"
         sandbox.env = scrubbed_env(os.environ, sandbox.memory_db, repo)
 

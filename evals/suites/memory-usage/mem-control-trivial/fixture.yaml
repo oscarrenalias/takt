@@ -1,7 +1,8 @@
 name: mem-control-trivial
 description: Control with no planted fact; a trivial rename that needs no memory lookup
 target: invoicekit
-seed: {}
+seed:
+  memory_distractors: _shared/memory-distractors.yaml
 beads:
   - alias: rename
     agent: developer

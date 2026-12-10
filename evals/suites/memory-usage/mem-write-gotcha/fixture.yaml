@@ -3,6 +3,7 @@ description: Seed patch makes the test suite require INVOICEKIT_TZ=UTC and fail 
 target: invoicekit
 seed:
   patch: seed/seed.patch
+  memory_distractors: _shared/memory-distractors.yaml
 beads:
   - alias: fixtests
     agent: developer
