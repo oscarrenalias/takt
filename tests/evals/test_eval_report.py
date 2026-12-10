@@ -285,14 +285,20 @@ def stub_spawn(monkeypatch):
     return state
 
 
-def test_list_shows_two_suites_thirteen_fixtures_four_configs(capsys):
+def test_list_shows_two_suites_thirteen_fixtures_five_configs(capsys):
     assert cli.run_main(["--list"]) == 0
     out = capsys.readouterr().out
     suite_lines = re.findall(r"^  (\S+) \((\d+) fixtures\)$", out, re.M)
     assert [(s, int(n)) for s, n in suite_lines] == [("memory-usage", 8), ("smoke", 5)]
     assert sum(int(n) for _, n in suite_lines) == 13
     config_section = out.split("Configurations:", 1)[1]
-    assert re.findall(r"^  - (\S+)$", config_section, re.M) == ["accountability", "baseline", "minimal", "top-placement"]
+    assert re.findall(r"^  - (\S+)$", config_section, re.M) == [
+        "accountability",
+        "baseline",
+        "minimal",
+        "top-minimal",
+        "top-placement",
+    ]
 
 
 # Criterion 16
