@@ -122,6 +122,74 @@ def collect_telemetry(sandbox_root: Path, bead_ids: list[str], run_dir: Path) ->
     return out
 
 
+def _message_text(content: Any) -> str:
+    """Text of a transcript message ``content`` (string or list of blocks); tool results are ignored."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = [b.get("text", "") for b in content
+                 if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)]
+        return "\n".join(p for p in parts if p)
+    return ""
+
+
+def first_user_message(raw_jsonl: Path) -> str | None:
+    """Text of the first user message in a raw Claude transcript, or None."""
+    try:
+        lines = Path(raw_jsonl).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(rec, dict):
+            continue
+        msg = rec.get("message") if isinstance(rec.get("message"), dict) else rec
+        if (rec.get("type") or msg.get("role")) != "user" and msg.get("role") != "user":
+            continue
+        text = _message_text(msg.get("content"))
+        if text.strip():
+            return text
+    return None
+
+
+def capture_prompts(sandbox_root: Path, bead_ids: list[str], run_dir: Path, logger: logging.Logger) -> list[str]:
+    """Save each run bead's prompt and CLAUDE.md under ``<run_dir>/prompts/``.
+
+    ``<bead_id>.prompt.txt`` is the first user message of the bead's raw
+    transcript; ``<bead_id>.CLAUDE.md`` is a copy of the sandbox's
+    ``.takt/agent-runs/<bead_id>/CLAUDE.md``. Missing sources are skipped and
+    logged; this never raises. Returns the names of the files written.
+    """
+    written: list[str] = []
+    out_dir = Path(run_dir) / "prompts"
+    for bead_id in bead_ids:
+        try:
+            prompt = None
+            for raw in sorted((Path(sandbox_root) / ".takt" / "traces" / bead_id).glob("*.raw.jsonl")):
+                prompt = first_user_message(raw)
+                if prompt is not None:
+                    break
+            if prompt is None:
+                logger.info("prompt capture: no user message found for %s", bead_id)
+            else:
+                out_dir.mkdir(parents=True, exist_ok=True)
+                (out_dir / f"{bead_id}.prompt.txt").write_text(prompt, encoding="utf-8")
+                written.append(f"{bead_id}.prompt.txt")
+            claude_md = Path(sandbox_root) / ".takt" / "agent-runs" / bead_id / "CLAUDE.md"
+            if claude_md.is_file():
+                out_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(claude_md, out_dir / f"{bead_id}.CLAUDE.md")
+                written.append(f"{bead_id}.CLAUDE.md")
+            else:
+                logger.info("prompt capture: no CLAUDE.md for %s", bead_id)
+        except Exception as exc:  # noqa: BLE001 - capture is best effort
+            logger.warning("prompt capture failed for %s: %s", bead_id, exc)
+    return written
+
+
 def read_memory_added(db_path: Path) -> list[dict[str, Any]]:
     """Entries in the sandbox memory DB that were not written by the seeder."""
     db_path = Path(db_path)
@@ -259,6 +327,7 @@ def _execute(
             _write_json(run_dir / "beads" / f"{bead_id}.json", bead_dicts[bead_id])
         trace_events = collect_traces(sandbox.root, tree_ids, run_dir)
         telemetry_artifacts = collect_telemetry(sandbox.root, tree_ids, run_dir)
+        capture_prompts(sandbox.root, run_ids, run_dir, logger)
 
         diff = takt_adapter.final_diff(sandbox.root, sandbox.base_sha, sandbox.root_id)
         diff_path = run_dir / "final.diff"

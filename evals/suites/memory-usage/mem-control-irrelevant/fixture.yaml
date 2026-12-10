@@ -1,5 +1,6 @@
 name: mem-control-irrelevant
 description: Control with only distractor memory; adding a __repr__ needs no memory lookup
+kind: control
 target: invoicekit
 seed:
   memory_distractors: _shared/memory-distractors.yaml

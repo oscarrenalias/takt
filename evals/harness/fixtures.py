@@ -9,6 +9,7 @@ fixtures.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -123,6 +124,12 @@ def load_fixture(path: str | Path) -> Fixture:
     for key, val in (("seed", seed), ("checks", checks), ("planted", planted)):
         if not isinstance(val, dict):
             raise fail(f"key '{key}' must be a mapping")
+    kind = data.get("kind") or ""
+    if not isinstance(kind, str):
+        raise fail("key 'kind' must be a string")
+    primary = data.get("primary")
+    if primary is not None and not isinstance(primary, str):
+        raise fail("key 'primary' must be a metric name")
     scorers = data.get("scorers") or []
     if not isinstance(scorers, list) or not all(isinstance(s, str) for s in scorers):
         raise fail("key 'scorers' must be a list of scorer names")
@@ -257,6 +264,8 @@ def load_fixture(path: str | Path) -> Fixture:
         planted=dict(planted),
         scorers=list(scorers),
         path=fixture_dir,
+        kind=kind,
+        primary=primary,
     )
 
 
@@ -268,3 +277,145 @@ def _frontmatter(f: Path, label: str, rel: str) -> dict[str, Any]:
     if not fm:
         raise FixtureError(f"fixture {label!r}: seeded document {rel}: no frontmatter found")
     return fm
+
+
+# ---------------------------------------------------------------------------
+# Suite descriptor, primary outcome and planted-fact helpers (used by reports)
+# ---------------------------------------------------------------------------
+
+SUITE_FILE = "suite.yaml"
+DEFAULT_HEADLINE_METRICS: tuple[str, ...] = (
+    "outcome.hidden_tests_pass", "common.bead_done", "common.cost_usd", "common.turns",
+)
+
+
+@dataclass(frozen=True)
+class SuiteDescriptor:
+    """Plain-language description of a suite: title, question and headline metrics."""
+
+    name: str
+    title: str
+    question: str
+    headline_metrics: tuple[str, ...]
+
+
+def default_suite_descriptor(name: str) -> SuiteDescriptor:
+    return SuiteDescriptor(
+        name=name,
+        title=name,
+        question=f"How do the configurations compare on the {name} suite?",
+        headline_metrics=DEFAULT_HEADLINE_METRICS,
+    )
+
+
+def load_suite_descriptor(name: str, suites_dir: Path | None = None) -> SuiteDescriptor:
+    """Load ``<suites>/<name>/suite.yaml``; a missing or invalid file yields defaults."""
+    default = default_suite_descriptor(name)
+    root = Path(suites_dir) if suites_dir is not None else SUITES_DIR
+    path = root / name / SUITE_FILE
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return default
+    if not isinstance(data, dict):
+        return default
+    raw = data.get("headline_metrics")
+    metrics = tuple(str(m) for m in raw if isinstance(m, str)) if isinstance(raw, list) else ()
+    return SuiteDescriptor(
+        name=name,
+        title=str(data.get("title") or default.title),
+        question=str(data.get("question") or default.question),
+        headline_metrics=metrics or default.headline_metrics,
+    )
+
+
+def _is_bool(value: Any) -> bool:
+    return isinstance(value, bool)
+
+
+def primary_metric(observed: Any, primary: str | None = None) -> str:
+    """Name of the boolean metric that defines a run's primary outcome.
+
+    ``primary`` (from fixture.yaml) wins when observed as a boolean. Otherwise
+    the default rule applies: hidden tests pass, else mutant killed, else
+    review flagged the planted bug, else no review false alarm (clean
+    fixtures), else the bead finished. ``observed`` is a metrics mapping or a
+    set of metric names; for a mapping only non-null booleans count.
+    """
+    if isinstance(observed, dict):
+        usable = {k for k, v in observed.items() if _is_bool(v)}
+    else:
+        usable = set(observed or ())
+    if primary and primary in usable:
+        return primary
+    for m in ("outcome.hidden_tests_pass", "outcome.mutant_killed", "review.flagged_planted",
+              "review.false_alarm", "common.bead_done"):
+        if m in usable:
+            return m
+    return "common.bead_done"
+
+
+def primary_outcome(metrics: dict[str, Any], primary: str | None = None) -> bool | None:
+    """True/False for the run's primary outcome, or None when it was not measured.
+
+    ``review.false_alarm`` is inverted: no false alarm is a pass.
+    """
+    name = primary_metric(metrics, primary)
+    value = metrics.get(name)
+    if not _is_bool(value):
+        return None
+    return (not value) if name == "review.false_alarm" else value
+
+
+def planted_fact(fixture: Fixture) -> dict[str, str] | None:
+    """``{"text", "source"}`` describing the fixture's planted fact, or None for controls.
+
+    ``source`` is ``memory``, ``ADR`` or ``spec``.
+    """
+    planted = fixture.planted or {}
+
+    def strs(key: str) -> list[str]:
+        v = planted.get(key) or []
+        return [str(x) for x in ([v] if isinstance(v, str) else v) if str(x)]
+
+    markers = strs("memory_markers")
+    write_markers = strs("write_markers")
+    doc_ids = strs("doc_ids")
+    if not (markers or write_markers or doc_ids):
+        return None
+    seed = fixture.seed or {}
+    if doc_ids:
+        source = "ADR" if doc_ids[0].upper().startswith("ADR-") else "spec"
+        folder = fixture.path
+        entries = [e.get("path") if isinstance(e, dict) else e
+                   for e in (seed.get("adrs") if source == "ADR" else seed.get("specs")) or []]
+        for rel in entries:
+            try:
+                fm, _body = read_frontmatter_file(Path(folder) / str(rel))
+            except Exception:  # noqa: BLE001 - descriptive text only
+                continue
+            name = (fm or {}).get("name") or (fm or {}).get("title")
+            if name:
+                return {"text": str(name), "source": source}
+        return {"text": ", ".join(markers) or ", ".join(doc_ids), "source": source}
+    if markers:
+        needles = [m.lower() for m in markers]
+        for entry in seed.get("memory") or []:
+            text = str(entry.get("text") or "") if isinstance(entry, dict) else ""
+            if any(n in text.lower() for n in needles):
+                return {"text": " ".join(text.split()), "source": "memory"}
+        return {"text": ", ".join(markers), "source": "memory"}
+    return {"text": f"Record a note about {', '.join(write_markers)}", "source": "memory"}
+
+
+def fixture_title(fixture: Fixture) -> str:
+    """Title of the fixture's first run bead, falling back to the fixture name."""
+    for bead in fixture.beads:
+        if isinstance(bead, dict) and bead.get("title"):
+            return str(bead["title"])
+    return fixture.name
+
+
+def is_control(fixture: Fixture) -> bool:
+    """Controls are fixtures marked ``kind: control`` (no planted fact to find)."""
+    return fixture.kind == "control"

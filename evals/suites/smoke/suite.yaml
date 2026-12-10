@@ -1,0 +1,7 @@
+title: Smoke
+question: Do agents still complete ordinary tasks correctly, and at what cost?
+headline_metrics:
+  - outcome.hidden_tests_pass
+  - common.bead_done
+  - common.cost_usd
+  - common.turns

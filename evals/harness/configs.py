@@ -141,6 +141,43 @@ def build_effective_templates(
     return dest
 
 
+def guardrail_diff(config: Configuration, repo_root: Path | None = None) -> str:
+    """Unified diff of every overlay file versus the checked-in templates/agents file it replaces.
+
+    Empty for configurations without an overlay (the baseline).
+    """
+    import difflib
+
+    overlay = _overlay_dir(config)
+    if overlay is None:
+        return ""
+    base = _checked_in_templates_dir(repo_root or REPO_ROOT)
+    chunks: list[str] = []
+    for p in sorted(overlay.glob("*.md")):
+        new = p.read_text(encoding="utf-8").splitlines(keepends=True)
+        orig_path = base / p.name
+        old = orig_path.read_text(encoding="utf-8").splitlines(keepends=True) if orig_path.is_file() else []
+        chunks += difflib.unified_diff(old, new, fromfile=f"templates/agents/{p.name}",
+                                       tofile=f"{config.name}/{p.name}")
+        if chunks and not chunks[-1].endswith("\n"):
+            chunks[-1] += "\n"
+    return "".join(chunks)
+
+
+def describe(config: Configuration, repo_root: Path | None = None) -> dict[str, Any]:
+    """What a report needs to know about a configuration: description, models, guardrail diff."""
+    root = repo_root or REPO_ROOT
+    try:
+        models = resolve_models(config, root)
+    except Exception:  # noqa: BLE001 - descriptive only
+        models = {}
+    try:
+        diff = guardrail_diff(config, root)
+    except OSError:
+        diff = ""
+    return {"name": config.name, "description": config.description, "models": models, "guardrail_diff": diff}
+
+
 def _hash_tree(h: Any, label: str, root: Path) -> None:
     h.update(f"[{label}]".encode())
     if not root.is_dir():
