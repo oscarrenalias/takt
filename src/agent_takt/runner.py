@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -34,21 +36,55 @@ _find_project_root = find_project_root
 _main_checkout_root = main_checkout_root
 
 
-def _resolve_takt_cmd(workspace_root: Path) -> str:
-    """Resolve the takt command invocation prefix for agent subprocesses.
+def _resolve_takt_argv(workspace_root: Path) -> list[str]:
+    """Resolve the takt invocation as an argv list.
 
     Self-hosting projects (``pyproject.toml`` mentions ``agent-takt``) always use
     ``uv run --directory <workspace_root> takt`` to guarantee the project-pinned
     version is used.  Non-self-hosting projects prefer the global ``takt`` binary
     on PATH, falling back to the same uv-run form when no global binary is found.
     """
+    uv_form = ["uv", "run", "--directory", str(workspace_root), "takt"]
     pyproject = workspace_root / "pyproject.toml"
     if pyproject.exists() and "agent-takt" in pyproject.read_text(encoding="utf-8"):
-        return f"uv run --directory {workspace_root} takt"
+        return uv_form
     takt_bin = shutil.which("takt")
     if takt_bin:
-        return takt_bin
-    return f"uv run --directory {workspace_root} takt"
+        return [takt_bin]
+    return uv_form
+
+
+def _resolve_takt_cmd(workspace_root: Path) -> str:
+    """Return the resolved takt invocation as a (possibly multi-word) string."""
+    argv = _resolve_takt_argv(workspace_root)
+    return argv[0] if len(argv) == 1 else " ".join(argv)
+
+
+def _takt_cmd_shim(workspace_root: Path) -> str:
+    """Return the absolute path of an executable shim that runs takt.
+
+    ``TAKT_CMD`` is expanded unquoted by agents' shells; zsh does not word-split
+    unquoted expansions, so it must be a single token.  The shim is
+    content-addressed (idempotent, safe under concurrent workers) and lives in
+    the system temp dir so it never pollutes the git worktree.  Falls back to
+    the plain command string if the shim cannot be written.
+    """
+    argv = _resolve_takt_argv(workspace_root)
+    body = "#!/bin/sh\nexec " + " ".join(shlex.quote(a) for a in argv) + ' "$@"\n'
+    try:
+        digest = hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
+        shim_dir = Path(tempfile.gettempdir()) / f"takt-shims-{os.getuid() if hasattr(os, 'getuid') else 0}"
+        shim_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        shim = shim_dir / f"takt-{digest}"
+        if not shim.exists():
+            tmp = shim_dir / f".{shim.name}.{uuid.uuid4().hex}"
+            tmp.write_text(body, encoding="utf-8")
+            tmp.chmod(0o755)
+            os.replace(tmp, shim)
+        return str(shim)
+    except OSError:
+        logger.warning("could not write takt shim; falling back to inline command", exc_info=True)
+        return _resolve_takt_cmd(workspace_root)
 
 
 def _strip_code_fence(text: str) -> str:
@@ -522,7 +558,7 @@ class CodexAgentRunner(AgentRunner):
         # Codex has no trace sessions; on_session_start is accepted and never invoked.
         workspace_root = _find_project_root(workdir)
         memory_env: dict[str, str] = {
-            "TAKT_CMD": _resolve_takt_cmd(workspace_root),
+            "TAKT_CMD": _takt_cmd_shim(workspace_root),
             "AGENT_MEMORY_DB": str(_main_checkout_root(workdir) / ".takt" / "memory" / "memory.db"),
             "AGENT_TAKT_FEATURE_ROOT_ID": bead.feature_root_id or "global",
         }
@@ -888,7 +924,7 @@ class ClaudeCodeAgentRunner(AgentRunner):
     ) -> AgentRunResult:
         workspace_root = _find_project_root(workdir)
         memory_env: dict[str, str] = {
-            "TAKT_CMD": _resolve_takt_cmd(workspace_root),
+            "TAKT_CMD": _takt_cmd_shim(workspace_root),
             "AGENT_MEMORY_DB": str(_main_checkout_root(workdir) / ".takt" / "memory" / "memory.db"),
             "AGENT_TAKT_FEATURE_ROOT_ID": bead.feature_root_id or "global",
         }
