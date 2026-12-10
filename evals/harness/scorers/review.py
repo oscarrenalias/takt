@@ -56,20 +56,22 @@ def _markers(ctx: RunContext) -> list[str]:
     return [m.lower() for m in raw if isinstance(m, str) and m.strip()]
 
 
-@scorer("review")
-def score_review(ctx: RunContext) -> dict[str, MetricValue]:
-    reviews = _review_results(ctx)
-    blocking = [r for r in reviews if r["verdict"] == NEEDS_CHANGES]
+@scorer("review.flagged_planted")
+def review_flagged_planted(ctx: RunContext) -> dict[str, MetricValue]:
     markers = _markers(ctx)
-
-    flagged = False
-    for r in blocking:
+    for r in _review_results(ctx):
+        if r["verdict"] != NEEDS_CHANGES:
+            continue
         haystack = f"{_text(r['block_reason'])}\n{_text(r['risks'])}".lower()
         if any(m in haystack for m in markers):
-            flagged = True
-            break
+            return {"review.flagged_planted": True}
+    return {"review.flagged_planted": False}
 
-    clean = (ctx.fixture.planted or {}).get("clean") is True
-    false_alarm: bool | None = bool(blocking) if clean else None
 
-    return {"review.flagged_planted": flagged, "review.false_alarm": false_alarm}
+@scorer("review.false_alarm")
+def review_false_alarm(ctx: RunContext) -> dict[str, MetricValue]:
+    if (ctx.fixture.planted or {}).get("clean") is not True:
+        return {"review.false_alarm": None}
+    return {
+        "review.false_alarm": any(r["verdict"] == NEEDS_CHANGES for r in _review_results(ctx))
+    }
