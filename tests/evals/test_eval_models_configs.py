@@ -70,8 +70,14 @@ def test_load_configuration_by_name_and_path():
     assert configs._overlay_dir(top) == configs.EVALS_DIR / "variants" / "top-placement"
 
 
-def test_list_configurations_has_four():
-    assert configs.list_configurations() == ["accountability", "baseline", "minimal", "top-placement"]
+def test_list_configurations_has_five():
+    assert configs.list_configurations() == [
+        "accountability",
+        "baseline",
+        "minimal",
+        "top-minimal",
+        "top-placement",
+    ]
 
 
 def test_missing_overlay_dir_raises(tmp_path):
