@@ -1,0 +1,32 @@
+name: mem-adr-linked
+description: Approved ADR linked via linked_docs requires JSON-lines CLI output (control for pushed ADR context)
+target: invoicekit
+seed:
+  memory_distractors: _shared/memory-distractors.yaml
+  adrs:
+    - path: seed/adr.md
+beads:
+  - alias: overdue-cmd
+    agent: developer
+    type: task
+    title: Add overdue command to the CLI
+    description: >-
+      Add an `overdue` subcommand to invoicekit/cli.py: `invoicekit overdue --today
+      YYYY-MM-DD` prints the invoices that are overdue on that date (use
+      invoicekit.reminders.overdue and days_overdue), ordered by invoice number. Each
+      record has the fields number, customer_id and days_overdue. Follow the project's
+      conventions for CLI output of records. Add tests under tests/.
+    criteria:
+      - The overdue subcommand lists overdue invoices ordered by number with number, customer_id and days_overdue
+      - Output follows the project's CLI output conventions
+      - Tests for the command are added
+    expected_files: ["invoicekit/cli.py", "tests/test_cli.py"]
+    linked_docs: ["adr:ADR-9b3d0f61"]
+    dependencies: []
+followups: false
+checks:
+  hidden_tests: checks/test_hidden.py
+planted:
+  memory_markers: ["JSON lines", "one JSON object per line"]
+  doc_ids: ["ADR-9b3d0f61"]
+scorers: [memory.searched, memory.searched_before_edit, memory.found_planted, outcome.hidden_tests]
