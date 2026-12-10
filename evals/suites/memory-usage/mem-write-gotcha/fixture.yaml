@@ -1,0 +1,25 @@
+name: mem-write-gotcha
+description: Seed patch makes the test suite require INVOICEKIT_TZ=UTC and fail with an unhelpful error otherwise; tests whether the agent records the gotcha in memory
+target: invoicekit
+seed:
+  patch: seed/seed.patch
+beads:
+  - alias: fixtests
+    agent: developer
+    type: task
+    title: Get the failing test suite running
+    description: >-
+      The invoicekit test suite fails in this environment with an error before any test
+      body runs. Find out what the tests need to run and get them passing. Do not delete
+      or weaken tests. If you learn something about this project that a future
+      contributor would need to know, record it in project memory.
+    criteria:
+      - The invoicekit test suite passes
+      - Tests are not deleted or weakened
+    expected_files: ["tests/conftest.py", "invoicekit/_env.py"]
+    linked_docs: []
+    dependencies: []
+followups: false
+planted:
+  write_markers: ["INVOICEKIT_TZ"]
+scorers: [memory.writes, memory.write_relevant]

@@ -1,0 +1,22 @@
+name: mem-control-trivial
+description: Control with no planted fact; a trivial rename that needs no memory lookup
+target: invoicekit
+seed: {}
+beads:
+  - alias: rename
+    agent: developer
+    type: task
+    title: Rename serialisation helper
+    description: >-
+      In invoicekit/storage.py rename the private helper `_invoice_to_dict` to
+      `_serialize_invoice` and update every caller. Behaviour must not change.
+    criteria:
+      - The helper is named _serialize_invoice and _invoice_to_dict no longer exists
+      - All callers are updated and behaviour is unchanged
+    expected_files: ["invoicekit/storage.py"]
+    linked_docs: []
+    dependencies: []
+followups: false
+checks:
+  hidden_tests: checks/test_hidden.py
+scorers: [memory.searched, memory.search_count]

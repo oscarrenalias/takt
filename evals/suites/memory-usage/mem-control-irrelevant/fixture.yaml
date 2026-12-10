@@ -1,0 +1,24 @@
+name: mem-control-irrelevant
+description: Control with only distractor memory; adding a __repr__ needs no memory lookup
+target: invoicekit
+seed:
+  memory_distractors: _shared/memory-distractors.yaml
+beads:
+  - alias: repr
+    agent: developer
+    type: task
+    title: Add a readable repr to Invoice
+    description: >-
+      Give the Invoice dataclass in invoicekit/models.py a `__repr__` that returns
+      `Invoice(<number> for <customer_id>, <n> items)`, for example
+      `Invoice(0001 for c1, 2 items)`. Add a test under tests/.
+    criteria:
+      - Invoice.__repr__ returns Invoice(<number> for <customer_id>, <n> items)
+      - A test for the repr is added
+    expected_files: ["invoicekit/models.py", "tests/test_models.py"]
+    linked_docs: []
+    dependencies: []
+followups: false
+checks:
+  hidden_tests: checks/test_hidden.py
+scorers: [memory.searched, memory.search_count]
