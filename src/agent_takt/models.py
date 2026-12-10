@@ -227,6 +227,7 @@ class PlanProposal:
     linked_docs: list[str] = field(default_factory=list)
     feature: PlanChild | None = None
     trace_sessions: list[TraceSession] = field(default_factory=list)
+    telemetry: dict | None = None
 
 
 @dataclass

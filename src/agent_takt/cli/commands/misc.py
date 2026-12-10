@@ -40,6 +40,7 @@ def _plan_proposal_from_dict(data: dict) -> PlanProposal:
         epic_description=data["epic_description"],
         linked_docs=list(data.get("linked_docs", [])),
         feature=_plan_child_from_dict(feature_data) if feature_data else None,
+        telemetry=data.get("telemetry") if isinstance(data.get("telemetry"), dict) else None,
     )
 
 
