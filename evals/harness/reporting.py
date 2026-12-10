@@ -472,7 +472,7 @@ def confidence_phrase(cfg_agg: dict[str, dict[str, Any]], base_agg: dict[str, di
         assert a is not None and b is not None
         if not intervals_overlap(tuple(a["interval"]), tuple(b["interval"])):
             return CONFIDENCE_CLEAR
-        if abs(a["rate"] - b["rate"]) >= POSSIBLE_GAP:
+        if abs(a["rate"] - b["rate"]) >= POSSIBLE_GAP - 1e-9:  # epsilon: 0.6 - 0.4 < 0.20 in floats
             possible = True
     return CONFIDENCE_POSSIBLE if possible else CONFIDENCE_NONE
 
