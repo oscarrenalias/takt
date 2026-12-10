@@ -19,7 +19,7 @@ from pathlib import Path
 
 from .. import memory
 from ..config import load_config
-from ..paths import main_checkout_root
+from ..paths import main_checkout_root, memory_db_path
 from .types import Document
 
 EMBEDDING_DIM = 384
@@ -27,10 +27,7 @@ EMBEDDING_DIM = 384
 
 def document_index_db(root: Path) -> Path:
     """Return the index DB path: ``AGENT_MEMORY_DB`` or the main checkout's memory.db."""
-    env_db = os.environ.get("AGENT_MEMORY_DB")
-    if env_db:
-        return Path(env_db)
-    return main_checkout_root(Path(root)) / ".takt" / "memory" / "memory.db"
+    return memory_db_path(Path(root))
 
 
 def configure_embedding_cache(root: Path) -> None:

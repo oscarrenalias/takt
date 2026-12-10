@@ -529,3 +529,30 @@ class TestMemoryCliStatsDocumentIndex(MemoryCliTestBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMemoryCliWorktreeResolution(MemoryCliTestBase):
+    """Regression: from a worktree, memory uses the main checkout's memory.db."""
+
+    def test_stats_uses_main_checkout_db_from_worktree(self):
+        from agent_takt.memory import init_db
+
+        worktree = self.root / ".takt" / "worktrees" / "B-abc12345"
+        (worktree / ".takt").mkdir(parents=True)
+        self.storage.root = worktree
+        with _patch_download():
+            init_db(self.db_path)  # main checkout DB only
+        console, out = self._console()
+        rc = command_memory(self._args("stats"), self.storage, console)
+        self.assertEqual(0, rc)
+        self.assertEqual(str(self.db_path.resolve()), str(Path(self._extract_json(out.getvalue())["db_path"]).resolve()))
+        self.assertFalse((worktree / ".takt" / "memory" / "memory.db").exists())
+
+    def test_env_var_takes_precedence_in_worktree(self):
+        worktree = self.root / ".takt" / "worktrees" / "B-abc12345"
+        (worktree / ".takt").mkdir(parents=True)
+        self.storage.root = worktree
+        from agent_takt.paths import memory_db_path
+
+        with patch.dict("os.environ", {"AGENT_MEMORY_DB": "/tmp/custom.db"}):
+            self.assertEqual(Path("/tmp/custom.db"), memory_db_path(worktree))

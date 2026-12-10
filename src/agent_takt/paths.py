@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 
@@ -26,3 +27,11 @@ def main_checkout_root(workdir: Path) -> Path:
         if part == ".takt" and i + 1 < len(parts) and parts[i + 1] in ("worktrees", "agent-runs"):
             return Path(*parts[:i]) if i else Path(path.anchor)
     return find_project_root(workdir)
+
+
+def memory_db_path(root: Path) -> Path:
+    """Return the shared memory DB path: ``AGENT_MEMORY_DB`` or the main checkout's memory.db."""
+    env_db = os.environ.get("AGENT_MEMORY_DB")
+    if env_db:
+        return Path(env_db)
+    return main_checkout_root(Path(root)) / ".takt" / "memory" / "memory.db"
