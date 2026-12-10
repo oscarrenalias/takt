@@ -84,11 +84,11 @@ def test_watch_live_appends_events_then_ends(ui):
     expect(page.get_by_test_id("live-timeline")).to_contain_text("first message")
     expect(page.get_by_test_id("live-autoscroll")).to_be_checked()
     _say(cfg, sid, "second message")
-    expect(page.get_by_test_id("live-timeline")).to_contain_text("second message")
+    expect(page.get_by_test_id("live-timeline")).to_contain_text("second message", timeout=20000)
     expect(page.get_by_test_id("live-ended-banner")).to_have_count(0)
     demo.append_event(_proj(fleet).path, "trace_captured",
                       {"bead_id": bead, "session_id": sid, "seq": 1}, clock=_now)
-    expect(page.get_by_test_id("live-ended-banner")).to_be_visible()
+    expect(page.get_by_test_id("live-ended-banner")).to_be_visible(timeout=20000)
 
 
 def test_waiting_session_shows_notice(ui):

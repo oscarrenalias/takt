@@ -678,6 +678,7 @@ def test_history_details_toggle_only_on_rows_with_details(ui):
         expect(items.nth(i).get_by_test_id("history-details")).to_have_count(1 if has else 0)
     # the shared fixture bead used by older tests keeps its testids
     page = goto(ui, route(f"beads/{DEV}"))
+    expect(page.get_by_test_id("history-item").first).to_be_visible()
     assert page.get_by_test_id("history-item").count() >= 2
 
 
