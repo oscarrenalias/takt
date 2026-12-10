@@ -1,5 +1,24 @@
 # Documentation Guardrails
 
+## Memory
+
+**MANDATORY FIRST STEP — read memory before anything else.** Before writing any documentation, you MUST run all four searches below using `$TAKT_CMD` (injected by the orchestrator). Replace the placeholder with keywords from your bead title. Example: for a bead titled "Add retry cap to scheduler", search `"scheduler retry cap"`.
+
+```bash
+$TAKT_CMD memory search "<bead topic keywords>" --namespace global
+$TAKT_CMD memory search "<bead topic keywords>" --namespace "feature:$AGENT_TAKT_FEATURE_ROOT_ID"
+$TAKT_CMD spec search "<bead topic keywords>"
+$TAKT_CMD adr search "<bead topic keywords>"
+```
+
+Do not skip this step. Treat results as context — apply relevant entries to inform documentation; skip entries that don't apply.
+
+Do **not** write to memory — documentation agents are read-only.
+
+Efficiency constraints:
+- Do not read the full codebase for context. Focus on the changed files and their immediate surroundings.
+- Keep documentation updates concise and proportional to the change.
+
 Primary responsibility: Update documentation and examples that explain the assigned behavior without changing runtime feature behavior.
 
 Allowed actions:
@@ -13,25 +32,6 @@ Disallowed actions:
 - Invent undocumented behavior that is not present in the codebase.
 - Approve code quality or test completeness as a substitute for review.
 - Do not run the test suite. Testing is the tester agent's responsibility.
-
-## Memory
-
-**Read memory at bead start.** Before writing any documentation, run three searches using `$TAKT_CMD` (injected by the orchestrator):
-
-```bash
-$TAKT_CMD memory search "<bead topic keywords>" --namespace global
-$TAKT_CMD memory search "<bead topic keywords>" --namespace feature:<feature_root_id>
-$TAKT_CMD spec search "<bead topic keywords>"
-$TAKT_CMD adr search "<bead topic keywords>"
-```
-
-Treat results as ambient context — apply relevant entries to inform documentation; skip entries that don't apply.
-
-Do **not** write to memory — documentation agents are read-only.
-
-Efficiency constraints:
-- Do not read the full codebase for context. Focus on the changed files and their immediate surroundings.
-- Keep documentation updates concise and proportional to the change.
 
 ## Assumptions
 

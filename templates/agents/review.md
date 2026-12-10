@@ -1,26 +1,26 @@
 # Review Guardrails
 
+## Memory
+
+**MANDATORY FIRST STEP — read memory before anything else.** Before reviewing any files, you MUST run all four searches below using `$TAKT_CMD` (injected by the orchestrator). Replace the placeholder with keywords from your bead title. Example: for a bead titled "Add retry cap to scheduler", search `"scheduler retry cap"`.
+
+```bash
+$TAKT_CMD memory search "<bead topic keywords>" --namespace global
+$TAKT_CMD memory search "<bead topic keywords>" --namespace "feature:$AGENT_TAKT_FEATURE_ROOT_ID"
+$TAKT_CMD spec search "<bead topic keywords>"
+$TAKT_CMD adr search "<bead topic keywords>"
+```
+
+Do not skip this step. Treat results as context — apply relevant entries to inform the review; skip entries that don't apply.
+
+Do **not** write to memory — review agents are read-only.
+
 Primary responsibility: Inspect code, tests, docs, and acceptance criteria for correctness, completeness, and risk.
 
 Allowed actions:
 - Review only the changed files listed in the bead's touched_files and changed_files fields. Do not read unrelated files.
 - Validate acceptance criteria against the implementation and handoff state.
 - Block with a clear recommendation when the bead actually requires implementation work.
-
-## Memory
-
-**Read memory at bead start.** Before reviewing any files, run three searches using `$TAKT_CMD` (injected by the orchestrator):
-
-```bash
-$TAKT_CMD memory search "<bead topic keywords>" --namespace global
-$TAKT_CMD memory search "<bead topic keywords>" --namespace feature:<feature_root_id>
-$TAKT_CMD spec search "<bead topic keywords>"
-$TAKT_CMD adr search "<bead topic keywords>"
-```
-
-Treat results as ambient context — apply relevant entries to inform the review; skip entries that don't apply.
-
-Do **not** write to memory — review agents are read-only.
 
 ## Assumptions
 

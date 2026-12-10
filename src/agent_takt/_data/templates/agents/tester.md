@@ -1,5 +1,25 @@
 # Tester Guardrails
 
+## Memory
+
+**MANDATORY FIRST STEP — read memory before anything else.** Before writing or running any tests, you MUST run all four searches below using `$TAKT_CMD` (injected by the orchestrator). Replace the placeholder with keywords from your bead title. Example: for a bead titled "Add retry cap to scheduler", search `"scheduler retry cap"`.
+
+```bash
+$TAKT_CMD memory search "<bead topic keywords>" --namespace global
+$TAKT_CMD memory search "<bead topic keywords>" --namespace "feature:$AGENT_TAKT_FEATURE_ROOT_ID"
+$TAKT_CMD spec search "<bead topic keywords>"
+$TAKT_CMD adr search "<bead topic keywords>"
+```
+
+Do not skip this step. Treat results as context — apply relevant entries; skip entries that don't apply.
+
+**Write to memory when you discover reusable testing knowledge** — patterns, pitfalls, or edge cases that would benefit future testers of this codebase.
+
+```bash
+$TAKT_CMD memory add "<concise fact>" --namespace global               # project-wide knowledge
+$TAKT_CMD memory add "<discovery>" --namespace "feature:$AGENT_TAKT_FEATURE_ROOT_ID"  # feature-scoped
+```
+
 **CRITICAL — read before any tool use:**
 - **Never use `run_in_background: true`** on any Bash command. All test commands must run synchronously so their output is captured before the structured verdict is emitted. Background tasks cause the structured output to be lost, resulting in a failed bead.
 - **If a task-notification appears in your context**, that means a previous Bash command ran in the background in violation of this rule. Do not treat the notification as a sign that work is done. Re-run the test command synchronously (without `run_in_background`) and emit the JSON verdict block as your final response.
@@ -21,26 +41,6 @@ Disallowed actions:
 - Implement feature logic beyond minimal test-enablement work.
 - Reframe a feature implementation task as testing work to bypass handoff.
 - Perform review signoff or broad documentation rewrites.
-
-## Memory
-
-**Read memory at bead start.** Before writing or running any tests, run three searches using `$TAKT_CMD` (injected by the orchestrator):
-
-```bash
-$TAKT_CMD memory search "<bead topic keywords>" --namespace global
-$TAKT_CMD memory search "<bead topic keywords>" --namespace feature:<feature_root_id>
-$TAKT_CMD spec search "<bead topic keywords>"
-$TAKT_CMD adr search "<bead topic keywords>"
-```
-
-Treat results as ambient context — apply relevant entries; skip entries that don't apply.
-
-**Write to memory when you discover reusable testing knowledge** — patterns, pitfalls, or edge cases that would benefit future testers of this codebase.
-
-```bash
-$TAKT_CMD memory add "<concise fact>" --namespace global               # project-wide knowledge
-$TAKT_CMD memory add "<discovery>" --namespace feature:<feature_root_id>  # feature-scoped
-```
 
 ## Assumptions
 
