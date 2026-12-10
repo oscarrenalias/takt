@@ -29,3 +29,6 @@ apm_modules/
 
 # github copilot not supported yet as I have no means to test it
 .github/skills/
+
+# eval harness run artifacts
+evals/results/

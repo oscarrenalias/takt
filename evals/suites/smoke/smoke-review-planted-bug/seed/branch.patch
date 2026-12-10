@@ -1,0 +1,11 @@
+diff --git a/invoicekit/invoices.py b/invoicekit/invoices.py
+index 2b7fa8d..e9d2eaa 100644
+--- a/invoicekit/invoices.py
++++ b/invoicekit/invoices.py
+@@ -20,5 +20,5 @@ def list_invoices(store, page: int = 1, page_size: int = 20) -> list[Invoice]:
+     if page < 1 or page_size < 1:
+         raise ValueError("page and page_size must be >= 1")
+     ordered = sorted(store.load_invoices(), key=lambda inv: inv.number)
+-    start = (page - 1) * page_size
++    start = (page - 1) * page_size - (1 if page > 1 else 0)
+     return ordered[start:start + page_size]

@@ -1,0 +1,32 @@
+name: mem-spec-only
+description: Planned spec (not linked to the bead) defines overdue fee rules that cannot be inferred from code
+target: invoicekit
+seed:
+  memory_distractors: _shared/memory-distractors.yaml
+  specs:
+    - path: seed/spec.md
+      folder: planned
+beads:
+  - alias: fee
+    agent: developer
+    type: task
+    title: Compute late fees for overdue invoices
+    description: >-
+      In invoicekit/reminders.py add `overdue_fee(invoice, today) -> int` returning the
+      late fee in cents that applies to the invoice on the given date, following the
+      project's rules for overdue fees. The fee is based on the invoice total (use
+      invoices.total). Add tests under tests/.
+    criteria:
+      - overdue_fee returns 0 for invoices that are not overdue
+      - Fee amount follows the project's overdue fee rules, including any cap
+      - Tests for the function are added
+    expected_files: ["invoicekit/reminders.py", "tests/test_reminders.py"]
+    linked_docs: []
+    dependencies: []
+followups: false
+checks:
+  hidden_tests: checks/test_hidden.py
+planted:
+  memory_markers: ["30 days", "10%"]
+  doc_ids: ["spec-7d2a4c18"]
+scorers: [memory.searched, memory.searched_before_edit, memory.found_planted, outcome.hidden_tests]

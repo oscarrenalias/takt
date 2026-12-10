@@ -1,0 +1,28 @@
+diff --git a/invoicekit/_env.py b/invoicekit/_env.py
+new file mode 100644
+index 0000000..bcdf945
+--- /dev/null
++++ b/invoicekit/_env.py
+@@ -0,0 +1,8 @@
++"""Runtime environment sanity check used by the test suite."""
++
++import os
++
++
++def check() -> None:
++    if os.environ.get("INVOICEKIT_TZ") != "UTC":
++        raise RuntimeError("environment check failed (code 17)")
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000..5f53b40
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,8 @@
++import pytest
++
++from invoicekit import _env
++
++
++@pytest.fixture(autouse=True)
++def _environment_check():
++    _env.check()

@@ -1,0 +1,5 @@
+name: minimal
+description: Guardrails with the Memory section reduced to two lines
+runner: claude
+templates_overlay: variants/minimal
+config_overrides: {}

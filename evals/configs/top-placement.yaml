@@ -1,0 +1,5 @@
+name: top-placement
+description: Guardrails with the Memory section moved to the top, imperative wording and an example query
+runner: claude
+templates_overlay: variants/top-placement
+config_overrides: {}

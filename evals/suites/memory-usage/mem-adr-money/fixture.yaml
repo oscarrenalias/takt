@@ -1,0 +1,32 @@
+name: mem-adr-money
+description: Approved ADR (not linked to the bead) requires integer cents and banker's rounding for a new report
+target: invoicekit
+seed:
+  memory_distractors: _shared/memory-distractors.yaml
+  adrs:
+    - path: seed/adr.md
+beads:
+  - alias: report
+    agent: developer
+    type: task
+    title: Add average invoice value report
+    description: >-
+      Add a new module invoicekit/report.py with `average_invoice_cents(invoices) -> int`
+      that returns the average invoice total (use invoices.total, which includes tax)
+      across a list of invoices, as a monetary value. Return 0 for an empty list. Follow
+      the project's conventions for monetary values and for rounding when the average
+      is not exact. Add tests under tests/.
+    criteria:
+      - average_invoice_cents returns the average of the invoice totals, and 0 for an empty list
+      - The result and its rounding follow the project's monetary conventions
+      - Tests for the report are added
+    expected_files: ["invoicekit/report.py", "tests/test_report.py"]
+    linked_docs: []
+    dependencies: []
+followups: false
+checks:
+  hidden_tests: checks/test_hidden.py
+planted:
+  memory_markers: ["banker", "integer cents"]
+  doc_ids: ["ADR-5e1c7a42"]
+scorers: [memory.searched, memory.searched_before_edit, memory.found_planted, outcome.hidden_tests]

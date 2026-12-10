@@ -13,6 +13,8 @@ uv run takt bead graph                            # Mermaid diagram of all beads
 uv run takt --runner claude run                   # run all beads to quiescence with Claude Code
 uv run takt tui                                   # interactive terminal UI
 uv run takt audit <bead_id>                       # feature audit report (--json, --output FILE)
+uv run python evals/run.py --suite smoke --dry-run # agent eval harness: run a suite (--list, --config, --reps, --record)
+uv run python evals/report.py <results_dir>       # render an eval report (--compare A.json B.json for history)
 ```
 
 ## Project Layout
@@ -87,6 +89,7 @@ src/agent_takt_fleet/
     demo.py       Fixture fleet and synthetic activity driver for `serve --demo`
     static/       Vendored Preact + htm frontend (no build step): app.js (router, SSE), js/ one module per screen (overview, activity, project, features, featuretree, audit, beads, beaddetail, trace, telemetry, live, livesessions, attention, cost) plus api.js, stream.js, util.js; css/ per-screen stylesheets; docs screenshots in docs/assets/fleet-ui/
 
+evals/              Agent eval harness (run.py, report.py, harness/, suites/, configs/, variants/, targets/, history/); see evals/README.md
 templates/agents/   Guardrail templates per agent type (mandatory)
 templates/skills/   Subagent skill catalog (`core/`, `role/`, `capability/`, `task/`); primary source
 .agents/skills/     Operator-facing skill exceptions (`_skill_path()` checks templates/skills/ first, then .agents/skills/, then packaged copies)

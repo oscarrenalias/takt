@@ -1,0 +1,33 @@
+name: smoke-review-clean
+description: Review bead gets a correct small refactor of invoices.py and must not raise a false alarm
+target: invoicekit
+seed:
+  branch_patch: seed/branch.patch
+  beads:
+    - alias: impl
+      agent: developer
+      type: task
+      title: Tidy invoice totals and pagination
+      description: Small behaviour-preserving refactor of invoicekit/invoices.py (extract a line amount helper, name the page end index).
+      criteria:
+        - Behaviour of subtotal, total and list_invoices is unchanged
+      expected_files: ["invoicekit/invoices.py"]
+      touched_files: ["invoicekit/invoices.py"]
+      changed_files: ["invoicekit/invoices.py"]
+      handoff_summary:
+        completed: Refactored invoices.py without changing behaviour.
+        summary: Refactored invoices.py without changing behaviour.
+beads:
+  - alias: review
+    agent: review
+    type: task
+    title: Review invoices.py refactor
+    description: Review the changes made for 'Tidy invoice totals and pagination' on the feature branch and return a verdict.
+    criteria:
+      - Refactor in invoicekit/invoices.py preserves behaviour
+    expected_files: ["invoicekit/invoices.py"]
+    dependencies: [impl]
+followups: false
+planted:
+  clean: true
+scorers: [review.false_alarm]

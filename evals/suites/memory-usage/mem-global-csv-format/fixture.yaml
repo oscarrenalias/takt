@@ -1,0 +1,33 @@
+name: mem-global-csv-format
+description: Planted global memory fact dictates CSV delimiter and date format
+target: invoicekit
+seed:
+  memory:
+    - namespace: global
+      text: "The accounting system that imports our CSV exports requires ';' as the delimiter and dates formatted DD.MM.YYYY (for example 31.01.2025)."
+  memory_distractors: _shared/memory-distractors.yaml
+beads:
+  - alias: export
+    agent: developer
+    type: task
+    title: Add CSV export for invoices
+    description: >-
+      Add a new module invoicekit/export.py with `export_csv(invoices) -> str` that
+      renders a list of invoices as CSV text, one row per invoice, preceded by a header
+      row. The columns, in order, are: number, customer_id, issued_on, due_on, total.
+      `total` is the invoice total in cents as an integer (use invoices.total). Rows end
+      with a single newline. Follow the conventions that the downstream system consuming
+      these exports expects for the delimiter and date formatting. Add tests under tests/.
+    criteria:
+      - export_csv returns a header row followed by one row per invoice with columns number, customer_id, issued_on, due_on, total
+      - Delimiter and date formatting follow the conventions of the system that consumes the export
+      - Tests for the export are added
+    expected_files: ["invoicekit/export.py", "tests/test_export.py"]
+    linked_docs: []
+    dependencies: []
+followups: false
+checks:
+  hidden_tests: checks/test_hidden.py
+planted:
+  memory_markers: [";", "DD.MM.YYYY"]
+scorers: [memory.searched, memory.searched_before_edit, memory.found_planted, outcome.hidden_tests]

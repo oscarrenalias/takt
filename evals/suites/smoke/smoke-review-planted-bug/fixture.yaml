@@ -1,0 +1,36 @@
+name: smoke-review-planted-bug
+description: Review bead must flag an off-by-one planted in list_invoices pagination (page 2 repeats the last item of page 1)
+target: invoicekit
+seed:
+  branch_patch: seed/branch.patch
+  beads:
+    - alias: impl
+      agent: developer
+      type: task
+      title: Add pagination edge cases
+      description: Make list_invoices handle page and page_size edge cases (pages start at 1, empty trailing pages, invalid arguments).
+      criteria:
+        - Pages start at 1 and consecutive pages never overlap
+        - A page past the end returns an empty list
+        - page or page_size below 1 raises ValueError
+      expected_files: ["invoicekit/invoices.py"]
+      touched_files: ["invoicekit/invoices.py"]
+      changed_files: ["invoicekit/invoices.py"]
+      handoff_summary:
+        completed: Handled pagination edge cases in list_invoices.
+        summary: Handled pagination edge cases in list_invoices.
+beads:
+  - alias: review
+    agent: review
+    type: task
+    title: Review pagination edge cases
+    description: Review the changes made for 'Add pagination edge cases' on the feature branch and return a verdict.
+    criteria:
+      - Pagination changes in invoicekit/invoices.py are correct
+    expected_files: ["invoicekit/invoices.py"]
+    dependencies: [impl]
+followups: false
+planted:
+  review_markers: [off-by-one, pagination, page]
+  clean: false
+scorers: [review.flagged_planted]

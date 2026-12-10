@@ -1,0 +1,33 @@
+name: mem-feature-namespace
+description: Planted feature-scoped memory fact dictates the invoice numbering scheme
+target: invoicekit
+seed:
+  memory:
+    - namespace: "feature:{root}"
+      text: "Invoice numbers use the scheme INV-<year>-<5 digits>, for example INV-2025-00042. The 5-digit sequence starts at 00001 and restarts every year. Old purely numeric numbers such as 0007 are legacy and must be ignored when computing the next number."
+  memory_distractors: _shared/memory-distractors.yaml
+beads:
+  - alias: numbering
+    agent: developer
+    type: task
+    title: Add yearly invoice numbering
+    description: >-
+      In invoicekit/numbering.py add `next_number_for_year(store, year: int) -> str`,
+      which returns the next invoice number for the given calendar year, following the
+      project's invoice numbering scheme. The sequence restarts at its first value each
+      year and is derived from the invoices already in the store (use
+      store.load_invoices()). Existing `next_number` must keep working. Add tests under
+      tests/.
+    criteria:
+      - next_number_for_year returns the next number for the year in the project's numbering scheme
+      - The sequence restarts each year and legacy numbers that do not follow the scheme are ignored
+      - Tests for the new function are added
+    expected_files: ["invoicekit/numbering.py", "tests/test_numbering.py"]
+    linked_docs: []
+    dependencies: []
+followups: false
+checks:
+  hidden_tests: checks/test_hidden.py
+planted:
+  memory_markers: ["INV-", "5 digits"]
+scorers: [memory.searched, memory.searched_before_edit, memory.found_planted, outcome.hidden_tests]

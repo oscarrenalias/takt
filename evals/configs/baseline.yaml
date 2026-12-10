@@ -1,0 +1,4 @@
+name: baseline
+description: Guardrails exactly as checked in now; models from the repo's .takt/config.yaml
+runner: claude
+config_overrides: {}

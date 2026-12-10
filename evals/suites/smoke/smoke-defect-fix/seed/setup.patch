@@ -1,0 +1,16 @@
+diff --git a/invoicekit/tax.py b/invoicekit/tax.py
+index 61f4cbe..fdd036a 100644
+--- a/invoicekit/tax.py
++++ b/invoicekit/tax.py
+@@ -1,9 +1,9 @@
+ """Tax calculation."""
+ 
+-from decimal import Decimal, ROUND_HALF_UP
++from decimal import Decimal, ROUND_DOWN
+ 
+ 
+ def tax_for(subtotal_cents: int, rate: float) -> int:
+     """Tax in cents on a subtotal, rounded half-up to the nearest cent."""
+     raw = Decimal(subtotal_cents) * Decimal(str(rate))
+-    return int(raw.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
++    return int(raw.quantize(Decimal("1"), rounding=ROUND_DOWN))

@@ -1,0 +1,27 @@
+diff --git a/invoicekit/invoices.py b/invoicekit/invoices.py
+index 2b7fa8d..4338058 100644
+--- a/invoicekit/invoices.py
++++ b/invoicekit/invoices.py
+@@ -4,9 +4,14 @@ from invoicekit.models import Invoice
+ from invoicekit.tax import tax_for
+ 
+ 
++def _line_amount(item) -> int:
++    """Amount of one line item in cents."""
++    return item.quantity * item.unit_price_cents
++
++
+ def subtotal(invoice: Invoice) -> int:
+     """Sum of line item amounts in cents."""
+-    return sum(i.quantity * i.unit_price_cents for i in invoice.items)
++    return sum(_line_amount(i) for i in invoice.items)
+ 
+ 
+ def total(invoice: Invoice) -> int:
+@@ -21,4 +26,5 @@ def list_invoices(store, page: int = 1, page_size: int = 20) -> list[Invoice]:
+         raise ValueError("page and page_size must be >= 1")
+     ordered = sorted(store.load_invoices(), key=lambda inv: inv.number)
+     start = (page - 1) * page_size
+-    return ordered[start:start + page_size]
++    end = start + page_size
++    return ordered[start:end]
