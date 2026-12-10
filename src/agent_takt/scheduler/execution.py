@@ -20,6 +20,7 @@ from ..models import (
     utc_now,
 )
 from ..config import OrchestratorConfig
+from ..paths import main_checkout_root
 from ..prompts import load_guardrail_template
 from ..runner import AgentRunner
 from ..skills import prepare_isolated_execution_root
@@ -96,7 +97,7 @@ class BeadExecutor:
         runner_workdir = Path(workdir)
         # Shared memory always lives in the main checkout, never a worktree.
         execution_env: dict[str, str] | None = {
-            "AGENT_MEMORY_DB": str(Path(workdir) / ".takt" / "memory" / "memory.db")
+            "AGENT_MEMORY_DB": str(main_checkout_root(Path(workdir)) / ".takt" / "memory" / "memory.db")
         }
         feature_root_id = self.storage.feature_root_id_for(bead)
         self._followups._populate_shared_followup_touched_files(bead)
