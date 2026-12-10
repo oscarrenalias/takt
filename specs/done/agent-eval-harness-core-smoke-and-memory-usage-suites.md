@@ -5,7 +5,7 @@ description: Dev-only eval harness under evals/ that runs real takt agent sessio
 dependencies: null
 priority: high
 complexity: null
-status: planned
+status: done
 tags:
 - evals
 - prompts
