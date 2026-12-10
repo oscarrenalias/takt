@@ -54,7 +54,7 @@ claude:
   skills_dir: .claude
   flags:
     - "--dangerously-skip-permissions"
-  timeout_seconds: 1500
+  timeout_seconds: 2700
   model_default: claude-sonnet-5-5
   model_by_agent:
     developer: claude-sonnet-5-5
