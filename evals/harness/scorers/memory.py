@@ -110,10 +110,6 @@ def _entry_text(entry: Any) -> str:
         return str(entry)
 
 
-def _trace_metric(ctx: RunContext, fn: Any) -> MetricValue:
-    return None if _is_codex(ctx) else fn()
-
-
 @scorer("memory.searched")
 def memory_searched(ctx: RunContext) -> dict[str, MetricValue]:
     if _is_codex(ctx):
