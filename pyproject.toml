@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "agent-takt"
 version = "0.1.76"
 description = "Multi-agent orchestration for AI-assisted software development"
-requires-python = ">=3.11"
+requires-python = ">=3.13"
 dependencies = [
     "pyyaml>=6,<7",
     "textual>=0.85,<1",
