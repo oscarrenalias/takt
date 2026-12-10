@@ -14,15 +14,16 @@ import os
 from pathlib import Path
 from typing import Any
 
+from evals.harness import extensions
 from evals.harness import metrics as metrics_mod
 from evals.harness.reporting import (
     NA,
     build_compare_data,
     build_report_data,
     build_run_detail,
+    report_title,
+    view_summary,
 )
-
-ARTIFACTS = ("final.diff", "harness.log", "hidden-checks.json", "run.json", "prompts", "traces")
 
 CSS = """
 :root{color-scheme:light dark;--bg:#fff;--fg:#1c2127;--muted:#5d6670;--line:#d7dce1;--card:#f5f7f9;
@@ -61,8 +62,8 @@ table.matrix th.fxname{min-width:260px;max-width:340px;background:var(--bg);font
 table.matrix td.cellc{min-width:190px}
 tr.fx{cursor:pointer}tr.fx:hover th,tr.fx:hover td{background:var(--card)}tr.fx.differs th,tr.fx.differs td{background:var(--hl)}
 tr.fx.open th,tr.fx.open td{border-bottom-color:transparent}
-.fxdesc{color:var(--muted);font-size:13px;margin:2px 0}.planted{margin:6px 0 0;padding:0 0 0 10px;border-left:3px solid var(--line);color:var(--muted);font-size:13px;font-style:italic}
-.planted small{font-style:normal}
+.fxdesc{color:var(--muted);font-size:13px;margin:2px 0}.suitetitle{font-size:26px;margin:48px 0 6px}h3.sec{font-size:19px;margin:40px 0 10px;color:var(--fg);text-transform:none;letter-spacing:0}.overview ul{padding-left:20px}.overview li{margin:8px 0}.shows{margin:6px 0 0;padding:0 0 0 10px;border-left:3px solid var(--line);color:var(--muted);font-size:13px;font-style:italic}
+.shows small{font-style:normal}
 .tag{display:inline-block;margin-left:6px;padding:0 8px;border-radius:9px;border:1px solid var(--line);color:var(--muted);font-size:12px;font-weight:600;vertical-align:1px}
 .sqs{display:flex;gap:5px;margin-bottom:6px}
 .sq{width:26px;height:26px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;cursor:pointer;border:1px solid transparent}
@@ -82,7 +83,7 @@ pre{margin:4px 0;padding:8px;background:var(--card);border:1px solid var(--line)
 pre.diff{white-space:pre-wrap}pre.diff span{display:block}pre.diff .add{background:var(--add-bg)}pre.diff .del{background:var(--del-bg)}pre.diff .hunk{color:var(--accent)}
 code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace}
 .pass{color:var(--ok);font-weight:700}.fail{color:var(--bad);font-weight:700}.muted,.na{color:var(--na)}
-.planted-yes{color:var(--ok);font-weight:600}.planted-no{color:var(--muted)}
+.hit-yes{color:var(--ok);font-weight:600}.hit-no{color:var(--muted)}
 .links a,a{color:var(--accent)}.links a{margin-right:12px}
 .warn{background:var(--warn-bg);border-left:4px solid var(--warn-line);padding:8px 12px;margin:8px 0;font-weight:600}
 .cell{display:flex;align-items:center;gap:6px;white-space:nowrap}
@@ -125,14 +126,16 @@ document.addEventListener('click',function(ev){
  if(sq){var p=panelFor(row),c=sq.getAttribute('data-config');
   var col=p&&p.querySelector('.col[data-config="'+c+'"]');if(col)selectRep(col,sq.getAttribute('data-rep'));}
 });
-function applyFilters(){
- var diff=document.getElementById('f-differ'),fail=document.getElementById('f-fail');
- document.querySelectorAll('tr.fx').forEach(function(r){
+function applyFilters(sec){
+ var diff=sec.querySelector('.f-differ'),fail=sec.querySelector('.f-fail');
+ sec.querySelectorAll('tr.fx').forEach(function(r){
   var hide=(diff&&diff.checked&&r.getAttribute('data-differs')!=='1')||(fail&&fail.checked&&r.getAttribute('data-fail')!=='1');
   r.hidden=hide;var p=panelFor(r);if(p&&hide)p.hidden=true;if(hide)r.classList.remove('open');
  });
 }
-['f-differ','f-fail'].forEach(function(id){var e=document.getElementById(id);if(e)e.addEventListener('change',applyFilters);});
+document.querySelectorAll('section.suite').forEach(function(sec){
+ ['.f-differ','.f-fail'].forEach(function(sel){var e=sec.querySelector(sel);if(e)e.addEventListener('change',function(){applyFilters(sec);});});
+});
 })();
 """
 
@@ -286,23 +289,16 @@ def _links(results_dir: Path, run_dir: Path | None) -> str:
     if run_dir is None:
         return f"<p class=\"muted\">Artifacts: {NA}</p>"
     links = [f'<a href="{_e(_rel_link(results_dir, run_dir))}/">run folder</a>']
-    for name in ARTIFACTS:
-        p = run_dir / name
-        if p.exists():
-            links.append(f'<a href="{_e(_rel_link(results_dir, p) + ("/" if p.is_dir() else ""))}">{_e(name)}</a>')
+    for p in sorted(run_dir.iterdir()):
+        links.append(f'<a href="{_e(_rel_link(results_dir, p) + ("/" if p.is_dir() else ""))}">{_e(p.name)}</a>')
     return f'<p class="links"><b>Artifacts</b> {"".join(links)}</p>'
 
 
-def _rep_html(d: dict[str, Any], results_dir: Path, hidden: bool) -> str:
-    out = [f'<div class="rep" data-rep="{d["rep"]}"{" hidden" if hidden else ""}>']
-    if d["status"] == "harness_error":
-        out.append(f'<p class="warn">Harness error: {_e(" ".join(str(d["error"] or NA).split())[:300])}</p>')
-    sm = d["summary"]
-    cls = {"✓": "ok", "✗": "bad"}.get(sm["mark"], "na")
-    line = d["summary_line"]
-    head, _, tail = line.partition(f" {sm['mark']} ")
-    out.append(f'<p class="runsum">{_e(head)} <span class="mk {cls}">{_e(sm["mark"])}</span> {_e(tail)}</p>')
-    out.append("<h4>What the agent reported</h4>")
+# ---- core run-detail sections: name -> (heading or None, render(detail, results_dir) -> html)
+
+
+def _sec_agent_report(d: dict[str, Any], results_dir: Path) -> str:
+    out = []
     if d["handoffs"]:
         for h in d["handoffs"]:
             verdict = f' <span class="badge">verdict: {_e(h["verdict"])}</span>' if h["verdict"] else ""
@@ -310,62 +306,95 @@ def _rep_html(d: dict[str, Any], results_dir: Path, hidden: bool) -> str:
             out.append(f'<p>{_e(h["completed"]) or "<em>(no summary)</em>"}{verdict}</p>{block}')
     else:
         out.append("<p class=\"muted\"><em>no handoff recorded</em></p>")
-    out.append("<h4>Lookups</h4>")
-    if d["codex"]:
-        out.append(f"<p class=\"muted\">{NA}</p>")
-    elif d["lookups"]:
-        items = []
-        for lk in d["lookups"]:
-            flag = ('<span class="planted-yes">found the planted fact</span>' if lk["planted"]
-                    else '<span class="planted-no">planted fact not in result</span>')
-            ex = f' <span class="muted">{_e(lk["excerpt"])}</span>' if lk["excerpt"] else ""
-            items.append(f'<li><code>{_e(lk["query"])}</code> - {flag}{ex}</li>')
-        out.append("<ul>" + "".join(items) + "</ul>")
-    else:
-        out.append("<p class=\"muted\"><em>no lookups</em></p>")
-    out.append("<h4>What it did</h4>")
+    return "".join(out)
+
+
+def _sec_result_line(d: dict[str, Any], results_dir: Path) -> str:
+    sm = d["summary"]
+    cls = {"✓": "ok", "✗": "bad"}.get(sm["mark"], "na")
+    head, _, tail = d["summary_line"].partition(f" {sm['mark']} ")
+    return f'<p class="runsum">{_e(head)} <span class="mk {cls}">{_e(sm["mark"])}</span> {_e(tail)}</p>'
+
+
+def _sec_actions(d: dict[str, Any], results_dir: Path) -> str:
     if d["codex"] or not d["has_events"]:
-        out.append(f"<p class=\"muted\">{NA if d['codex'] else '<em>no trace events available</em>'}</p>")
-    else:
-        extra = d["tool_call_total"] - len(d["tool_calls"])
-        more = f'<p class="muted">… and {extra} more tool calls</p>' if extra > 0 else ""
-        out.append("<ol>" + "".join(f"<li><code>{_e(t)}</code> {_e(tg)}</li>" for t, tg in d["tool_calls"]) + "</ol>" + more)
-    out.append("<h4>Checks</h4>")
-    if d["checks"]:
-        items = []
-        for c in d["checks"]:
-            if c["ok"] is True:
-                mark, val = '<span class="pass">✓</span>', ""
-            elif c["ok"] is False:
-                mark, val = '<span class="fail">✗</span>', ""
-            else:
-                v = c["value"]
-                mark, val = '<span class="na">·</span>', f' <span class="muted">{_e(NA if v is None else v)}</span>'
-            items.append(f'<li>{mark} {_e(c["label"])}{val}</li>')
-        out.append("<ul>" + "".join(items) + "</ul>")
-    else:
-        out.append("<p class=\"muted\"><em>none</em></p>")
-    for name, text in d["hidden"]:
-        out.append(f'<p class="muted">Hidden check output (<code>{_e(name)}</code>)</p><pre>{_e(text)}</pre>')
-    out.append("<h4>Changes</h4>")
-    if d["diff_lines"]:
-        out.append(_diff_pre(d["diff_lines"]))
-        if d["diff_total"] > len(d["diff_lines"]):
-            href = _rel_link(results_dir, d["diff_path"])
-            out.append(f'<p class="muted">Showing {len(d["diff_lines"])} of {d["diff_total"]} lines - '
-                       f'<a href="{_e(href)}">full final.diff</a></p>')
-    else:
-        out.append("<p class=\"muted\"><em>no changes recorded</em></p>")
-    out.append("<h4>Prompt</h4>")
-    if d["prompts"]:
-        for p in d["prompts"]:
-            out.append(f'<details><summary>Prompt sent to {_e(p["bead_id"])}</summary>'
-                       f'<pre>{_e(p["prompt"]) if p["prompt"] is not None else "(not captured)"}</pre></details>')
-            out.append(f'<details><summary>CLAUDE.md for {_e(p["bead_id"])}</summary>'
-                       f'<pre>{_e(p["claude_md"]) if p["claude_md"] is not None else "(not captured)"}</pre></details>')
-    else:
-        out.append("<p class=\"muted\"><em>prompt not captured</em></p>")
-    out.append(_links(results_dir, d["run_dir"]))
+        return f"<p class=\"muted\">{NA if d['codex'] else '<em>no trace events available</em>'}</p>"
+    extra = d["tool_call_total"] - len(d["tool_calls"])
+    more = f'<p class="muted">… and {extra} more tool calls</p>' if extra > 0 else ""
+    return "<ol>" + "".join(f"<li><code>{_e(t)}</code> {_e(tg)}</li>" for t, tg in d["tool_calls"]) + "</ol>" + more
+
+
+def _sec_checks(d: dict[str, Any], results_dir: Path) -> str:
+    if not d["checks"]:
+        return "<p class=\"muted\"><em>none</em></p>"
+    items = []
+    for c in d["checks"]:
+        if c["na"]:
+            mark, val = '<span class="na">·</span>', f' <span class="muted">{_e(c["na"])}</span>'
+        elif c["ok"] is True:
+            mark, val = '<span class="pass">✓</span>', ""
+        elif c["ok"] is False:
+            mark, val = '<span class="fail">✗</span>', ""
+        else:
+            v = c["value"]
+            mark, val = '<span class="na">·</span>', f' <span class="muted">{_e(NA if v is None else v)}</span>'
+        items.append(f'<li>{mark} {_e(c["label"])}{val}</li>')
+    return "<ul>" + "".join(items) + "</ul>"
+
+
+def _sec_changes(d: dict[str, Any], results_dir: Path) -> str:
+    if not d["diff_lines"]:
+        return "<p class=\"muted\"><em>no changes recorded</em></p>"
+    out = [_diff_pre(d["diff_lines"])]
+    if d["diff_total"] > len(d["diff_lines"]):
+        href = _rel_link(results_dir, d["diff_path"])
+        out.append(f'<p class="muted">Showing {len(d["diff_lines"])} of {d["diff_total"]} lines - '
+                   f'<a href="{_e(href)}">full final.diff</a></p>')
+    return "".join(out)
+
+
+def _sec_prompt(d: dict[str, Any], results_dir: Path) -> str:
+    if not d["prompts"]:
+        return "<p class=\"muted\"><em>prompt not captured</em></p>"
+    out = []
+    for p in d["prompts"]:
+        out.append(f'<details><summary>Prompt sent to {_e(p["bead_id"])}</summary>'
+                   f'<pre>{_e(p["prompt"]) if p["prompt"] is not None else "(not captured)"}</pre></details>')
+        out.append(f'<details><summary>CLAUDE.md for {_e(p["bead_id"])}</summary>'
+                   f'<pre>{_e(p["claude_md"]) if p["claude_md"] is not None else "(not captured)"}</pre></details>')
+    return "".join(out)
+
+
+def _sec_artifacts(d: dict[str, Any], results_dir: Path) -> str:
+    return _links(results_dir, d["run_dir"])
+
+
+CORE_SECTIONS: dict[str, tuple[str | None, Any]] = {
+    "agent_report": ("What the agent reported", _sec_agent_report),
+    "result_line": (None, _sec_result_line),
+    "actions": ("What it did", _sec_actions),
+    "checks": ("Checks", _sec_checks),
+    "changes": ("Changes", _sec_changes),
+    "prompt": ("Prompt", _sec_prompt),
+    "artifacts": (None, _sec_artifacts),
+}
+
+
+def _rep_html(d: dict[str, Any], results_dir: Path, hidden: bool) -> str:
+    out = [f'<div class="rep" data-rep="{d["rep"]}"{" hidden" if hidden else ""}>']
+    if d["status"] == "harness_error":
+        out.append(f'<p class="warn">Harness error: {_e(" ".join(str(d["error"] or NA).split())[:300])}</p>')
+    for name in d["sections"]:
+        core = CORE_SECTIONS.get(name)
+        if core is not None:
+            heading, render = core
+            body = render(d, results_dir)
+        else:
+            section = extensions.get_section(name)
+            if section is None:
+                continue
+            heading, body = section.title, section.render(d)
+        out.append((f"<h4>{_e(heading)}</h4>" if heading else "") + body)
     out.append("</div>")
     return "".join(out)
 
@@ -387,7 +416,7 @@ def _panel_html(view: dict[str, Any], row: dict[str, Any], rows_detail: dict[str
             f'<div class="cols" style="--n:{len(view["configs"])}">{"".join(cols)}</div></div></td></tr>')
 
 
-def _answer_html(view: dict[str, Any]) -> str:
+def _answer_html(view: dict[str, Any], sub: str = "h2", subcls: str = "") -> str:
     items = []
     for a in view["answer"]:
         conf = ""
@@ -402,19 +431,32 @@ def _answer_html(view: dict[str, Any]) -> str:
         body += f'<p class="controls">{_e(controls["text"])}</p>'
     intro = ('<p class="note">Each line compares one prompt variant with the baseline.</p>'
              if len(view["configs"]) > 1 else "")
-    return f'<section class="answer"><h2>The answer</h2>{intro}{body}</section>'
+    return f'<section class="answer"><{sub}{subcls}>The answer</{sub}>{intro}{body}</section>'
 
 
-HOW_TO_READ = (
-    "Each row of the main table is one task (a fixture). Each column is one prompt variant: a version of the agent guardrails, compared against the baseline.",
-    "A run is one attempt by an agent at one task with one variant. Each task is run several times per variant, so a cell shows one square per run (Run 1, Run 2, ...).",
-    "A green check square means the run got the task's main result (the row says which: for example the correct result, or for control tasks that the task was completed). A red cross means it did not, and a grey dot means it could not be measured.",
-    "The small badges count how many runs looked things up and found the planted fact. A task tagged control has no planted fact, so looking things up there is not expected; control tasks are left out of the lookup rates and summarised separately.",
-    "Rows shaded yellow are ones where the variants disagree by at least a third of the runs (for example 3 of 3 against 2 of 3). Use the filters to show only those rows or only the rows with failures.",
-    "Click a row, or one of its squares, to open a side-by-side comparison of every variant for that task; a square opens that run. Each column has a Run selector, with Run 1 shown first.",
-    "In the scoreboard an arrow appears only when a variant differs from baseline by at least 10 percentage points (rates) or 10% (cost and counts); otherwise it shows ≈. Green is better, red is worse.",
-    "'What changed' under a variant name shows how its guardrails differ from the checked-in ones.",
-)
+def how_to_read(view: dict[str, Any]) -> list[str]:
+    """Paragraphs of the "How to read this report" box: generic concepts, then what the suite declares."""
+    paras = [
+        "Each row of the main table is one task (a fixture). Each column is one prompt variant: a version of the agent guardrails, compared against the baseline.",
+        "A run is one attempt by an agent at one task with one variant. Each task is run several times per variant, so a cell shows one square per run (Run 1, Run 2, ...).",
+        "A green check square means the run got the task's main result (the row says which). A red cross means it did not, and a grey dot means it could not be measured.",
+    ]
+    if view["badges"]:
+        labels = "; ".join(b["label"] for b in view["badges"])
+        paras.append(f"The small badges under the squares count, per variant, how many runs had each of: {labels}.")
+    control = view["control"]
+    if control is not None:
+        cols = [metrics_mod.label(m) for m in control.excluded_metrics]
+        what = f" ({control.description})" if control.description else ""
+        paras.append(f"A task tagged {control.label}{what} is left out of the rates for {', '.join(cols)}; "
+                     f"{control.label} tasks are summarised separately.")
+    paras += [
+        "Rows shaded yellow are ones where the variants disagree by at least a third of the runs (for example 3 of 3 against 2 of 3). Use the filters to show only those rows or only the rows with failures.",
+        "Click a row, or one of its squares, to open a side-by-side comparison of every variant for that task; a square opens that run. Each column has a Run selector, with Run 1 shown first.",
+        "In the scoreboard an arrow appears only when a variant differs from baseline by at least 10 percentage points (rates) or 10% (cost and counts); otherwise it shows ≈. Green is better, red is worse.",
+        "'What changed' under a variant name shows how its guardrails differ from the checked-in ones.",
+    ]
+    return paras + list(view["explainer"])
 
 
 def _scoreboard_html(view: dict[str, Any]) -> str:
@@ -434,8 +476,7 @@ def _scoreboard_html(view: dict[str, Any]) -> str:
                     f'<div class="n">{row["runs"]} runs</div></th>{"".join(cells)}</tr>')
     return (f'<table class="score"><thead><tr><th>Prompt variant</th>{head}</tr></thead>'
             f'<tbody>{"".join(rows)}</tbody></table>'
-            '<p class="note">Rates cover tasks with a planted fact; control tasks are summarised separately. '
-            'Cost and turns cover all runs. ≈ = no meaningful change versus baseline (under 10 points or 10%).</p>')
+            f'<p class="note">{_e(view["scoreboard_note"])}</p>')
 
 
 def _matrix_html(view: dict[str, Any], results_dir: Path, sid: str) -> str:
@@ -461,21 +502,17 @@ def _matrix_html(view: dict[str, Any], results_dir: Path, sid: str) -> str:
     changes_row = f'<tr class="whatchanged" hidden><td></td>{"".join(wc_cells)}</tr>'
     body = []
     for fi, row in enumerate(view["matrix"]):
-        planted = ""
-        if row["planted"]:
-            planted = (f'<div class="planted">“{_e(row["planted"]["text"])}”<br>'
-                       f'<small>planted in {_e(row["planted"]["source"])}</small></div>')
-        control = '<span class="tag">control</span>' if row["control"] else ""
+        shows = ""
+        if row["shows"]:
+            src = f'<br><small>{_e(row["shows"]["source"])}</small>' if row["shows"]["source"] else ""
+            shows = f'<div class="shows">“{_e(row["shows"]["text"])}”{src}</div>'
+        control = f'<span class="tag">{_e(row["control_label"])}</span>' if row["control"] else ""
         desc = f'<div class="fxdesc">{_e(row["description"])}</div>' if row["description"] else ""
         cells = []
         for c in cfgs:
             cell = row["cells"][c["name"]]
             sqs = "".join(_sq(r["ok"], r["status"], r["rep"], c["name"], row["primary_label"]) for r in cell["reps"])
-            badges = []
-            if cell["looked"]:
-                badges.append(f'<span class="badge">looked up {_ratio(cell["looked"])}</span>')
-            if cell["found"]:
-                badges.append(f'<span class="badge">found fact {_ratio(cell["found"])}</span>')
+            badges = [f'<span class="badge">{_e(b["label"])} {_ratio(b["ratio"])}</span>' for b in cell["badges"]]
             cost = f'<div class="cost">avg ${cell["cost"]:.2f}</div>' if cell["cost"] is not None else ""
             cells.append(f'<td class="cellc"><div class="sqs">{sqs or NA}</div>'
                          f'<div class="badges">{"".join(badges)}</div>{cost}</td>')
@@ -484,11 +521,11 @@ def _matrix_html(view: dict[str, Any], results_dir: Path, sid: str) -> str:
         body.append(
             f'<tr class="{cls}" data-panel="{pid}" data-differs="{int(row["differs"])}" '
             f'data-fail="{int(row["has_failure"])}"><th scope="row" class="fxname"><b>{_e(row["title"])}</b>{control}'
-            f'{desc}{planted}<div class="sqmean">{_e(row["square_meaning"])}</div></th>{"".join(cells)}</tr>')
+            f'{desc}{shows}<div class="sqmean">{_e(row["square_meaning"])}</div></th>{"".join(cells)}</tr>')
         detail: dict[str, list[dict[str, Any]]] = {}
         fx = view["fixtures"].get(row["name"])
         for r in sorted((r for r in view["runs"] if r.fixture == row["name"]), key=lambda r: r.rep):
-            detail.setdefault(r.config_name, []).append(build_run_detail(results_dir, r, fx))
+            detail.setdefault(r.config_name, []).append(build_run_detail(results_dir, r, fx, view["desc"]))
         body.append(_panel_html(view, row, detail, results_dir, pid, colspan))
     top = (f'<tr><th scope="col" rowspan="2">Task<div class="axis">rows = tasks (fixtures)</div></th>'
            f'<th scope="colgroup" colspan="{len(cfgs)}" class="spanhdr">Prompt variants (columns)</th></tr>')
@@ -526,33 +563,55 @@ def _technical_html(data: dict[str, Any], results_dir: Path) -> str:
     return "".join(out)
 
 
+def _suite_html(view: dict[str, Any], results_dir: Path, sid: str, multi: bool) -> str:
+    """One full suite section: answer, how to read, scoreboard and matrix."""
+    title = view["title"] + (f" - {view['date']}" if view["date"] and not multi else "")
+    sub = "h3" if multi else "h2"
+    subcls = ' class="sec"' if multi else ""
+    top = f'<h2 class="suitetitle">{_e(title)}</h2>' if multi else f"<h1>{_e(title)}</h1>"
+    fid = f"-{sid}" if multi else ""
+    body = [f'<section class="suite" id="{sid}">{top}<p class="question">{_e(view["question"])}</p>']
+    body.append(_answer_html(view, sub, subcls))
+    body.append('<details class="how"><summary>How to read this report</summary>'
+                + "".join(f"<p>{_e(t)}</p>" for t in how_to_read(view)) + "</details>")
+    body.append(f"<{sub}{subcls}>Scoreboard</{sub}>" + _scoreboard_html(view))
+    body.append(f'<{sub}{subcls}>Results by task</{sub}><div class="filters">'
+                f'<label><input type="checkbox" class="f-differ" id="f-differ{fid}"> Only rows where variants differ</label>'
+                f'<label><input type="checkbox" class="f-fail" id="f-fail{fid}"> Only failures</label></div>')
+    body.append('<p class="legend"><span class="swatch"></span>Shaded row = the variants differ: their pass rates for '
+                'the row\'s main result are at least a third of the runs apart (for example 3 of 3 against 2 of 3).</p>')
+    body.append(_matrix_html(view, results_dir, sid))
+    body.append("</section>")
+    return "".join(body)
+
+
+def _overview_html(data: dict[str, Any]) -> str:
+    """Per-suite summary of a multi-suite report: question and one-line answer, linking to each section."""
+    items = "".join(
+        f'<li><a href="#s{i}"><b>{_e(v["title"])}</b></a> - {_e(v["question"])}'
+        f'<div class="support">{_e(view_summary(v))}</div></li>'
+        for i, v in enumerate(data["views"]))
+    return f'<section class="overview"><h2>Suites</h2><ul>{items}</ul></section>'
+
+
 def render_report_html(results_dir: Path | str, suites_dir: Path | str | None = None) -> str:
     """Render the self-contained plain-language HTML report for a results directory."""
     results_dir = Path(results_dir)
     data = build_report_data(results_dir, suites_dir)
     h = data["header"]
+    views = data["views"]
+    multi = len(views) > 1
     body = ["<main>"]
-    if not data["views"]:
+    if not views:
         body.append(f"<h1>Eval report {_e(h['eval_id'])}</h1><p><em>No runs.</em></p>")
-    for vi, view in enumerate(data["views"]):
-        sid = f"s{vi}"
-        title = view["title"] + (f" - {view['date']}" if view["date"] else "")
-        body.append(f'<section class="suite" id="{sid}"><h1>{_e(title)}</h1><p class="question">{_e(view["question"])}</p>')
-        body.append(_answer_html(view))
-        body.append('<details class="how"><summary>How to read this report</summary>'
-                    + "".join(f"<p>{_e(t)}</p>" for t in HOW_TO_READ) + "</details>")
-        body.append("<h2>Scoreboard</h2>" + _scoreboard_html(view))
-        body.append('<h2>Results by task</h2><div class="filters">'
-                    '<label><input type="checkbox" id="f-differ"> Only rows where variants differ</label>'
-                    '<label><input type="checkbox" id="f-fail"> Only failures</label></div>')
-        body.append('<p class="legend"><span class="swatch"></span>Shaded row = the variants differ: their pass rates for '
-                    'the row\'s main result are at least a third of the runs apart (for example 3 of 3 against 2 of 3).</p>')
-        body.append(_matrix_html(view, results_dir, sid))
-        body.append("</section>")
+    if multi:
+        body.append(f"<h1>{_e(report_title(data))}</h1>")
+        body.append(_overview_html(data))
+    for vi, view in enumerate(views):
+        body.append(_suite_html(view, results_dir, f"s{vi}", multi))
     body.append(_technical_html(data, results_dir))
     body.append("</main>")
-    return _page(f"Eval report {h['eval_id']}", "\n".join(body))
-
+    return _page(report_title(data) if multi else f"Eval report {h['eval_id']}", "\n".join(body))
 
 
 def render_compare_html(a: Path | str | dict[str, Any], b: Path | str | dict[str, Any]) -> str:

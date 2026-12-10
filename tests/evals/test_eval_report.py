@@ -177,7 +177,7 @@ def test_report_drilldown_limits_and_content(tmp_path):
     run_dir = _write_trace(results, "runs/smoke/f1/baseline/1", events)
     (run_dir / "hidden-checks.json").write_text(
         json.dumps({"hidden_tests": {"pass": False, "output": "AssertionError: tax wrong"}}), encoding="utf-8")
-    runs = [_run(metrics={"common.bead_done": False}, artifact_path=str(run_dir))]
+    runs = [_run(suite="memory-usage", metrics={"common.bead_done": False}, artifact_path=str(run_dir))]
     write_results(tmp_path, runs, None)
     text = reporting.render_report(results)
     drill = text.split("## Failure drill-down", 1)[1].split("## Harness errors", 1)[0]

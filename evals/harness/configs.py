@@ -183,7 +183,7 @@ def _hash_tree(h: Any, label: str, root: Path) -> None:
     if not root.is_dir():
         return
     for p in sorted(root.rglob("*")):
-        if p.is_file() and "__pycache__" not in p.parts:
+        if p.is_file() and not any(part.startswith("__") and part.endswith("__") for part in p.parts):
             h.update(p.relative_to(root).as_posix().encode() + b"\0")
             h.update(p.read_bytes() + b"\0")
 

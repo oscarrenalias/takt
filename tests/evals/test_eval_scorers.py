@@ -37,7 +37,7 @@ def bash(cmd, **kw):
 
 def ctx(events=None, *, planted=None, runner="claude", beads=None, handoffs=None, memory_after=None,
         fixture_kw=None, **kw) -> RunContext:
-    fixture = Fixture(name="f", planted=planted or {}, **(fixture_kw or {}))
+    fixture = Fixture(name="f", target="invoicekit", planted=planted or {}, **(fixture_kw or {}))
     return RunContext(
         fixture=fixture, configuration=CFG, trace_events={"B-1": events or []},
         beads=beads or {}, handoffs=handoffs or {}, memory_after=memory_after or [], runner=runner, **kw,
@@ -355,7 +355,7 @@ def test_target_tests_pass_true_false_on_scratch_target(tmp_path, passing, expec
 
 
 def _hidden_ctx(sandbox_path, checks_dir, checks):
-    return RunContext(fixture=Fixture(name="f", checks=checks, path=checks_dir), configuration=CFG, sandbox_path=sandbox_path)
+    return RunContext(fixture=Fixture(name="f", target="invoicekit", checks=checks, path=checks_dir), configuration=CFG, sandbox_path=sandbox_path)
 
 
 def _make_project(tmp_path, impl):
@@ -421,7 +421,7 @@ def test_run_hidden_checks_on_arbitrary_directory(tmp_path):
     fx = tmp_path / "fx"
     (fx / "checks").mkdir(parents=True)
     (fx / "checks" / "t.py").write_text("from pkg.mod import f\n\ndef test_a():\n    assert f(1) == 2\n", encoding="utf-8")
-    res = outcome.run_hidden_checks(proj, {"hidden_tests": "checks/t.py"}, fx)
+    res = outcome.run_hidden_checks(proj, {"hidden_tests": "checks/t.py"}, fx, target="invoicekit")
     assert res.hidden is not None and res.hidden.failed == 1 and not res.hidden.ok
-    assert outcome.run_hidden_checks(proj, {"hidden_tests": "checks/zzz.py"}, fx).hidden_error
-    assert outcome.run_mutant(proj, "nodir/x.py", fx / "checks" / "t.py").error
+    assert outcome.run_hidden_checks(proj, {"hidden_tests": "checks/zzz.py"}, fx, target="invoicekit").hidden_error
+    assert outcome.run_mutant(proj, "nodir/x.py", fx / "checks" / "t.py", target="invoicekit").error

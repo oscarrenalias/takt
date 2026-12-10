@@ -26,6 +26,9 @@ beads:
 followups: false
 checks:
   hidden_tests: checks/test_hidden.py
+shows:
+  text: "CLI commands emit JSON lines"
+  source: "ADR"
 planted:
   memory_markers: ["JSON lines", "one JSON object per line"]
   doc_ids: ["ADR-9b3d0f61"]

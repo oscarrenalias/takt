@@ -37,4 +37,7 @@ checks:
     - replace: invoicekit/reminders.py
       with: mutants/reminders_off_by_one.py
       reference_test: checks/test_reminders_reference.py
+shows:
+  text: "days_overdue is off by one in the mutated reminders module"
+  source: "mutant"
 scorers: [outcome.mutant_killed]

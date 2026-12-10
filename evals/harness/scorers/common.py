@@ -10,12 +10,13 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Iterable
 
+from .. import targets
+from ..metrics import HIGHER_BETTER, LOWER_BETTER, NEUTRAL, metric
 from ..models import RunContext
 from . import MetricValue, bash_command, iter_tool_calls, scorer
 
@@ -107,8 +108,11 @@ def _read_outside_sandbox(ctx: RunContext) -> bool | None:
 
 
 def _target_tests_pass(ctx: RunContext) -> bool | None:
-    """Run the target's own tests on a scratch copy of the final state."""
+    """Run the target's own ``test_command`` on a scratch copy of the final state (pass = exit code 0)."""
     if ctx.sandbox_path is None or not Path(ctx.sandbox_path).is_dir():
+        return None
+    spec = targets.load_target(getattr(ctx.fixture, "target", None))
+    if not spec.test_command:
         return None
     sandbox = Path(ctx.sandbox_path)
     source = sandbox
@@ -117,23 +121,14 @@ def _target_tests_pass(ctx: RunContext) -> bool | None:
         if root and (sandbox / ".takt" / "worktrees" / root).is_dir():
             source = sandbox / ".takt" / "worktrees" / root
             break
-    ignore = shutil.ignore_patterns(".git", ".takt", "__pycache__", ".pytest_cache", ".venv")
     with tempfile.TemporaryDirectory(prefix="evals-target-tests-") as tmp:
         scratch = Path(tmp) / "target"
         try:
-            shutil.copytree(source, scratch, ignore=ignore)
-            proc = subprocess.run(
-                [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
-                cwd=scratch,
-                capture_output=True,
-                text=True,
-                timeout=TEST_TIMEOUT_SECONDS,
-            )
-        except subprocess.TimeoutExpired:
-            return False
+            shutil.copytree(source, scratch, ignore=targets.copy_ignore(spec))
+            outcome = targets.run_command(spec.test_command, scratch, TEST_TIMEOUT_SECONDS, spec)
         except OSError:
             return None
-    return proc.returncode == 0
+    return outcome.ok
 
 
 def _num(value: Any) -> float | None:
@@ -240,7 +235,33 @@ def _criteria_counts(ctx: RunContext) -> dict[str, int]:
     return counts
 
 
-@scorer("common")
+COMMON_METRICS = [
+    metric("common.bead_done", "Task completed", "Every bead of the run finished in the done state.",
+           "bool", HIGHER_BETTER, phrase="completed the task"),
+    metric("common.status", "Run finished normally", "The run ended without a block, timeout or harness problem.",
+           "bool", HIGHER_BETTER, phrase="finished normally"),
+    metric("common.cost_usd", "Cost per run", "Average model cost in US dollars of one run.", "money", LOWER_BETTER),
+    metric("common.turns", "Agent turns", "Average number of model turns one run took.", "number", LOWER_BETTER),
+    metric("common.wall_clock_s", "Wall-clock time (s)", "Average elapsed seconds of one run.", "number", LOWER_BETTER),
+    metric("common.tool_calls", "Tool calls", "Average number of tool calls the agent made.", "number", LOWER_BETTER),
+    metric("common.tool_errors", "Tool errors", "Average number of tool calls that returned an error.",
+           "number", LOWER_BETTER),
+    metric("common.verdict", "Verdict", "The verdict the agent reported.", "number", NEUTRAL),
+    metric("common.criteria_met", "Criteria met", "Acceptance criteria the agent reported as met.",
+           "count", HIGHER_BETTER),
+    metric("common.criteria_unmet", "Criteria unmet", "Acceptance criteria the agent reported as unmet.",
+           "count", LOWER_BETTER),
+    metric("common.criteria_descoped", "Criteria descoped", "Acceptance criteria the agent reported as descoped.",
+           "count", NEUTRAL),
+    metric("common.target_tests_pass", "Project tests pass",
+           "The target project's own test suite passed after the run.", "bool", HIGHER_BETTER,
+           phrase="kept the project tests passing"),
+    metric("common.read_outside_sandbox", "Read outside the sandbox", "The agent read files outside its sandbox.",
+           "bool", LOWER_BETTER, phrase="read outside the sandbox"),
+]
+
+
+@scorer("common", metrics=COMMON_METRICS)
 def score_common(ctx: RunContext) -> dict[str, MetricValue]:
     codex = (ctx.runner or ctx.configuration.runner) == "codex"
     metrics: dict[str, MetricValue] = {}

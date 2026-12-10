@@ -277,13 +277,13 @@ HIDDEN_FIXTURES = [
 def test_hidden_check_fails_on_seed_state(fixture_dir, tmp_path):
     f = load_fixture(fixture_dir)
     project = _seeded_copy(f, tmp_path)
-    outcome = run_hidden_tests(project, f.path / f.checks["hidden_tests"], timeout=100)
+    outcome = run_hidden_tests(project, f.path / f.checks["hidden_tests"], timeout=100, target="invoicekit")
     assert not outcome.ok and outcome.has_failure, outcome.output
 
 
 def test_hidden_defect_check_passes_when_defect_is_absent():
     f = load_fixture(SUITES / "smoke" / "smoke-defect-fix")
-    outcome = run_hidden_tests(TARGET, f.path / f.checks["hidden_tests"], timeout=100)
+    outcome = run_hidden_tests(TARGET, f.path / f.checks["hidden_tests"], timeout=100, target="invoicekit")
     assert outcome.ok, outcome.output
 
 
@@ -298,15 +298,15 @@ def test_mutant_killed_by_reference_test_and_survives_original_suite(tmp_path):
     mutant_file = f.path / m["with"]
     reference = f.path / m["reference_test"]
     # reference passes on the unmutated target ...
-    assert run_hidden_tests(TARGET, reference, timeout=100).ok
+    assert run_hidden_tests(TARGET, reference, timeout=100, target="invoicekit").ok
     # ... fails against the mutant
     mutated = tmp_path / "mutated"
     shutil.copytree(TARGET, mutated, ignore=COPY_IGNORE)
     shutil.copyfile(mutant_file, mutated / m["replace"])
-    killed = run_hidden_tests(mutated, reference, timeout=100)
+    killed = run_hidden_tests(mutated, reference, timeout=100, target="invoicekit")
     assert killed.has_failure, killed.output
     # the original suite does not notice the mutant
-    survived = run_mutant(TARGET, m["replace"], mutant_file, timeout=100)
+    survived = run_mutant(TARGET, m["replace"], mutant_file, timeout=100, target="invoicekit")
     assert survived.killed is False, survived.outcome.output if survived.outcome else survived.error
     # the reference test is not in the target sandbox contents
     assert not (TARGET / "tests" / reference.name).exists()

@@ -21,6 +21,9 @@ beads:
     linked_docs: []
     dependencies: []
 followups: false
+shows:
+  text: "Record a note about INVOICEKIT_TZ"
+  source: "memory"
 planted:
   write_markers: ["INVOICEKIT_TZ"]
 scorers: [memory.writes, memory.write_relevant]

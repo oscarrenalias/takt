@@ -19,7 +19,7 @@ from agent_takt.config import default_config, load_config
 from agent_takt.documents import index as doc_index
 from agent_takt.paths import main_checkout_root
 
-from . import takt_adapter
+from . import takt_adapter, targets
 from .configs import REPO_ROOT, build_effective_templates, load_target_descriptor
 from .fixtures import SUITES_DIR, TARGETS_DIR, feature_root_alias
 from .models import Configuration, Fixture, RunSpec
@@ -33,7 +33,6 @@ REMOVED_ENV_VARS: tuple[str, ...] = (
     "UV_PROJECT_ENVIRONMENT",
 )
 REMOVED_ENV_PREFIXES: tuple[str, ...] = ("TAKT_", "AGENT_TAKT_")
-EVAL_TEST_COMMAND = "python -m pytest -q"
 
 
 class IsolationError(RuntimeError):
@@ -143,7 +142,6 @@ def generate_config(
             "templates_dir": str(Path(templates_dir).resolve()),
             "commit_bead_state": False,
             "capture_traces": True,
-            "test_command": EVAL_TEST_COMMAND,
             "memory_cache_dir": str(memory_cache_dir),
             "scheduler": {
                 "max_corrective_attempts": 0,
@@ -185,7 +183,6 @@ def write_config(
 
 SANDBOX_PREFIX = "takt-eval-"
 MEMORY_SOURCE = "eval-seed"
-_COPY_IGNORE = shutil.ignore_patterns("__pycache__", ".pytest_cache", "*.pyc", ".git", ".venv")
 
 
 class MemorySeeder(Protocol):
@@ -317,7 +314,10 @@ def build(
     sandbox = Sandbox(root=root)
     try:
         # 1-2. copy target, apply seed patch, write seeded documents, git init + commit.
-        shutil.copytree(TARGETS_DIR / fixture.target, root, ignore=_COPY_IGNORE, dirs_exist_ok=True)
+        shutil.copytree(
+            TARGETS_DIR / fixture.target, root,
+            ignore=targets.copy_ignore(targets.load_target(fixture.target)), dirs_exist_ok=True,
+        )
         if seed.get("patch"):
             takt_adapter.apply_seed_patch(root, fixture.path / seed["patch"])
         _write_seed_documents(root, fixture)

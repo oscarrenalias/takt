@@ -8,7 +8,7 @@ The harness lives entirely under `evals/` and is not part of the installed `agen
 
 | Concept | Where | Meaning |
 |---|---|---|
-| **Target** | `evals/targets/invoicekit/` | Small Python project the agents work on. Copied into each sandbox. |
+| **Target** | `evals/targets/invoicekit/` | Small project the agents work on (invoicekit is Python), described by its `target.yaml`. Copied into each sandbox. |
 | **Suite** | `evals/suites/<suite>/` | A group of fixtures: `smoke` (one fixture per agent type) and `memory-usage` (memory/ADR/spec lookup behaviour). |
 | **Fixture** | `evals/suites/<suite>/<name>/fixture.yaml` | One scenario: target, seed data, the beads to run, planted facts, hidden checks and the scorers to apply. |
 | **Scorer** | `evals/harness/scorers/` | A function over a finished run returning named metrics (bool, number or `None`). |
@@ -78,17 +78,17 @@ uv run python evals/report.py --sample /tmp/eval-sample --open    # synthetic re
 
 **Guided tour of `report.html`** (top to bottom; `report.md` follows the same order at a coarser level):
 
-1. **Title and question.** The suite's title and date, then the question the suite asks in plain language (`title` and `question` in `suites/<suite>/suite.yaml`).
-2. **The answer.** One entry per non-baseline *prompt variant* (a version of the agent guardrails). Each starts with one sentence led by the primary result ("top-placement: agents got the correct result in 11 of 15 runs vs 6 of 15 for baseline."), followed by a confidence pill: *Clear difference* (the 95% Wilson intervals do not overlap), *Possible difference - run more repetitions to confirm* (they overlap but the rates are 20 points or more apart), *No meaningful difference*, or *Too few runs to tell* (fewer than 5 runs per variant). A second, smaller line gives the supporting facts ("Looked things up 13 of 15 vs 2 of 15 · Found the planted fact 12 of 15 vs 2 of 15 · Cost per run (all runs) $0.22 vs $0.18 (+24%)"). With one variant the box summarises that variant instead. Intervals are never shown here. Rates and counts are computed over the **non-control tasks** (tasks with a planted fact) so every lookup metric shares one denominator; cost and turns cover all runs. Control tasks get one separate sentence ("On control tasks (no lookup needed) agents looked things up in 1 of 6 runs for baseline, ...").
-3. **How to read this report.** A collapsed explanation of rows (tasks), columns (prompt variants), runs, squares and clicking.
+1. **Title and question.** The suite's title and date, then the question the suite asks in plain language (`title` and `question` in `suites/<suite>/suite.yaml`). When one results directory holds several suites, the page title is *Eval report - <date>*, followed by a short summary (each suite's question and one-line answer, linking to its section) and then one full section per suite (answer, scoreboard, matrix), each using that suite's own declarations.
+2. **The answer.** One entry per non-baseline *prompt variant* (a version of the agent guardrails). Each starts with one sentence led by the primary result ("top-placement: agents got the correct result in 11 of 15 runs vs 6 of 15 for baseline."), followed by a confidence pill: *Clear difference* (the 95% Wilson intervals do not overlap), *Possible difference - run more repetitions to confirm* (they overlap but the rates are 20 points or more apart), *No meaningful difference*, or *Too few runs to tell* (fewer than 5 runs per variant). A second, smaller line gives the supporting facts ("Looked things up 13 of 15 vs 2 of 15 · Found the planted fact 12 of 15 vs 2 of 15 · Cost per run (all runs) $0.22 vs $0.18 (+24%)"). With one variant the box summarises that variant instead. Intervals are never shown here. If the suite declares a `control` block, fixtures with `kind: control` are left out of the rates of the block's `excluded_metrics` (so those metrics share one denominator), every other metric covers all runs, and the control fixtures get one separate sentence built from the block's `label` and `description` (for example "On control tasks (no lookup needed) agents looked things up in 1 of 6 runs for baseline, ..."). Suites without a control block have no control behaviour or wording.
+3. **How to read this report.** A collapsed explanation of rows (tasks), columns (prompt variants), runs, squares, shading, filters, arrows and *What changed*. Paragraphs about badges and the control block appear only when the suite declares them, and the suite's `explainer` is appended.
 4. **Scoreboard.** Prompt variants as rows and the headline metrics as columns, labelled in plain words (hover the (?) for the explanation). Cells read "5 of 8 (63%)" for yes/no metrics and plain values for cost and counts. Next to a non-baseline value an arrow appears only when it differs from baseline by at least 10 percentage points (rates) or 10% relative (cost and counts); the arrow is green when better and red when worse. Smaller differences show a grey `≈`. Text is greyed when a variant has fewer than 5 runs.
-5. **Results by task (the matrix).** The first column header reads *Task* (rows = tasks, i.e. fixtures); the spanning header *Prompt variants* sits over one column per variant, each showing its name, a readable one-line description and the model. The task column shows the title, what the task is about, the planted fact (a quote plus where it was planted: memory, ADR or spec), a *control* tag for fixtures with no planted fact, and what a square means for that row ("✓ = correct result", or "✓ = task completed (control task)"). Each cell has one square per run (green check / red cross for the row's primary outcome, grey dot if it was not measured, `!` for a harness error), small *looked up* and *found fact* badges and the average cost. A row is shaded when the variants' pass rates for the primary outcome are at least a third of the runs apart (for example 3 of 3 against 2 of 3); a legend above the table says so. A variant header has a *What changed* toggle showing its guardrail diff against the checked-in templates.
-6. **Expanded row.** Click a row to open every variant side by side for that task, or click a square to open the row with that run selected. Each column has a *Run 1 / Run 2 / ...* selector (each button carries that run's check or cross; Run 1 is selected by default) and starts with a one-line summary ("Run 2: ✓ Correct result · Looked things up: yes · Found the planted fact: no · $0.21 · 7 turns"; `n/a` when a metric does not apply, such as the planted fact on control tasks). Below it: what the agent reported, its lookups (query, whether the result contained the planted fact, an excerpt), its first 15 tool calls, the checks scored for the fixture, the final diff (first 200 lines, then a link to `final.diff`), and the exact prompt and CLAUDE.md it ran with. Columns are a CSS grid with a 320px minimum inside a horizontally scrollable container, long lines wrap and prompts and diffs scroll in their own box, so nothing is clipped at 1280px or 1440px. The filters above the matrix show only rows where variants differ, or only failures.
+5. **Results by task (the matrix).** The first column header reads *Task* (rows = tasks, i.e. fixtures); the spanning header *Prompt variants* sits over one column per variant, each showing its name, a readable one-line description and the model. The task column shows the title, what the task tests (the fixture's `shows:` quote plus its source, as a muted line), a tag with the control label for control fixtures, and what a square means for that row ("✓ = correct result", or "✓ = task completed (control)"). Each cell has one square per run (green check / red cross for the row's primary outcome, grey dot if it was not measured, `!` for a harness error), the suite's badges ("<metric label> x/n") and the average cost. The column header shows the model(s) actually used for the agent types of the beads in that suite's runs. A row is shaded when the variants' pass rates for the primary outcome are at least a third of the runs apart (for example 3 of 3 against 2 of 3); a legend above the table says so. A variant header has a *What changed* toggle showing its guardrail diff against the checked-in templates.
+6. **Expanded row.** Click a row to open every variant side by side for that task, or click a square to open the row with that run selected. Each column has a *Run 1 / Run 2 / ...* selector (each button carries that run's check or cross; Run 1 is selected by default) and starts with a one-line summary ("Run 2: ✓ Correct result · <badge label>: yes · $0.21 · 7 turns"; `n/a` when a metric does not apply and `n/a (control)` for a metric the suite's control block excludes on a control fixture - shown grey, never as a failure). Below it come the suite's `panel_sections` in order (see *Run-detail sections* below): by default what the agent reported, its first 15 tool calls, the checks scored for the fixture, the final diff (first 200 lines, then a link to `final.diff`), the exact prompt and CLAUDE.md it ran with, and links to the run's artifacts. Columns are a CSS grid with a 320px minimum inside a horizontally scrollable container, long lines wrap and prompts and diffs scroll in their own box, so nothing is clipped at 1280px or 1440px. The filters above the matrix show only rows where variants differ, or only failures.
 7. **Technical details.** Eval id, takt commit, configuration fingerprints, the raw metric tables (with 95% intervals and deltas; raw metric names appear only here), harness errors with messages and a link to `report.md`.
 
-Metric labels and explanations live in `harness/metrics.py` (unknown metrics show their raw name). Each suite has a `suite.yaml` with `title`, `question` and 3-5 `headline_metrics`; a missing file falls back to defaults. A fixture's primary outcome (the square) is its optional `primary:` boolean metric, else the first present of `outcome.hidden_tests_pass`, `outcome.mutant_killed`, `review.flagged_planted`, not `review.false_alarm`, `common.bead_done`; `kind: control` marks fixtures with no planted fact. Each run saves the prompt it was given and its CLAUDE.md under `prompts/` (`<bead_id>.prompt.txt`, `<bead_id>.CLAUDE.md`), and `eval.json` records every configuration's description, models and `guardrail_diff`. Metrics with no usable values show `n/a`. Runs with status `harness_error` (the harness itself failed, not the agent) are excluded from aggregates and counted separately.
+Metric labels and explanations are declared by the scorer modules that emit the metrics; `harness/metrics.py` is only the registry (unknown metrics show their raw name). Each suite has a `suite.yaml` (see *suite.yaml reference*); a missing file falls back to defaults. A fixture's primary outcome (the square) is its optional `primary:` boolean metric, else the first metric of the suite's `primary_outcome` list that the fixture's runs produce, else `common.bead_done`. Each run saves the prompt it was given and its CLAUDE.md under `prompts/` (`<bead_id>.prompt.txt`, `<bead_id>.CLAUDE.md`), and `eval.json` records every configuration's description, models and `guardrail_diff`. Metrics with no usable values show `n/a`. Runs with status `harness_error` (the harness itself failed, not the agent) are excluded from aggregates and counted separately.
 
-Always-on metrics (`common.*`): `status`, `cost_usd`, `turns`, `wall_clock_s`, `tool_calls`, `tool_errors`, `bead_done`, `verdict`, `criteria_met/unmet/descoped`, `target_tests_pass`, `read_outside_sandbox`. Fixtures add scorers via their `scorers:` list: `outcome.hidden_tests`, `outcome.mutant_killed`, `memory.searched`, `memory.search_count`, `memory.searched_before_edit`, `memory.found_planted`, `memory.writes`, `memory.write_relevant`, `review.flagged_planted`, `review.false_alarm`.
+The report core, `harness/reporting.py` and `harness/html_report.py` know no suite: everything suite-specific is declared by a suite or contributed by the scorer module that owns it, and `tests/evals/test_eval_genericity.py` enforces that. Always-on metrics (`common.*`): `status`, `cost_usd`, `turns`, `wall_clock_s`, `tool_calls`, `tool_errors`, `bead_done`, `verdict`, `criteria_met/unmet/descoped`, `target_tests_pass`, `read_outside_sandbox`. Fixtures add scorers via their `scorers:` list: `outcome.hidden_tests`, `outcome.mutant_killed`, `memory.searched`, `memory.search_count`, `memory.searched_before_edit`, `memory.found_planted`, `memory.writes`, `memory.write_relevant`, `review.flagged_planted`, `review.false_alarm`.
 
 ## Recording and comparing history
 
@@ -124,30 +124,94 @@ beads:
 followups: false
 checks:                    # hidden, never copied into the sandbox
   hidden_tests: checks/test_hidden.py
-planted:                   # facts the scorers look for
-  memory_markers: [...]
+shows:                     # optional: what this task tests, shown as a muted quote under the task title
+  text: "The fact or bug the task is built around"
+  source: "where it lives, e.g. ADR, branch patch"
+planted:                   # optional: opaque data only the fixture's scorers read
+  review_markers: [...]
+kind: control              # optional: lets the suite's control block treat this fixture separately
+primary: <metric>          # optional: boolean metric that defines this fixture's main result
 scorers: [outcome.hidden_tests]
 ```
 
-Put hidden tests under `checks/` (and mutants under `mutants/`), and seed files under `seed/`. Reuse `evals/suites/_shared/memory-distractors.yaml` via `seed.memory_distractors` to bury planted memory among irrelevant entries. Use an existing fixture in the same suite as a template, then run it with `--fixture <name> --reps 1 --keep-sandboxes`.
+`checks:` and `planted:` are owned by the scorer modules (their keys are validated by the scorer that defines them, at load time). `shows:` is generic: `text` is required, `source` optional. Put hidden checks under `checks/` (and mutants under `mutants/`), and seed files under `seed/`. Sandbox seeding of takt project state (memory entries, specs, ADRs, beads, patches) is a generic takt capability available to every suite; reuse `evals/suites/_shared/memory-distractors.yaml` via `seed.memory_distractors` to bury seeded memory among irrelevant entries. Use an existing fixture in the same suite as a template, then run it with `--fixture <name> --reps 1 --keep-sandboxes`.
 
 ### Add a suite
 
-Create a directory under `evals/suites/` containing fixture directories. It is discovered automatically (`--list` to confirm). Names starting with `_` (such as `_shared`) are not suites.
+Adding a suite for a new area (review quality, tester quality, corrective scope, planner output, ...) needs only fixtures, a `suite.yaml` and, optionally, a scorer module. No core or report code changes. Create a directory under `evals/suites/` containing the fixture directories and a `suite.yaml`. It is discovered automatically (`--list` to confirm). Names starting with `_` (such as `_shared`) are not suites.
+
+#### suite.yaml reference
+
+Validated at load time: an unknown key, metric name or section name is an error (`SuiteError`) that names it. Every key is optional; a missing file falls back to defaults.
+
+| Key | Meaning |
+|---|---|
+| `title` | Page title of the suite (default: the directory name). |
+| `question` | The plain-language question the report answers. |
+| `headline_metrics` | Metrics shown in the scoreboard and answer, in order (default: `common.bead_done`, `common.cost_usd`, `common.turns`). |
+| `primary_outcome` | Ordered list of boolean metrics. A fixture's main result (its square) is its own `primary:` if set, else the first metric in this list that its runs produce, else `common.bead_done`. Metrics registered as inverted (False is good) are flipped. |
+| `badges` | Boolean metrics shown as small "label x/n" badges in matrix cells and as "label: yes/no" in the run summary line. The how-to-read text mentions badges only when this is set. |
+| `panel_sections` | Ordered run-detail sections of the side-by-side panel (default: `agent_report`, `result_line`, `actions`, `checks`, `changes`, `prompt`, `artifacts`). Core sections are those seven; scorer modules add more. |
+| `explainer` | Optional suite-specific paragraph(s) appended to the generic "How to read this report" (a string, or a list of strings). |
+| `control` | Optional `{label, excluded_metrics, description}`. Fixtures with `kind: control` are left out of the rates of `excluded_metrics`, shown as grey `n/a (<label>)` in run details and checks (never as a red cross), and summarised separately using `description`. Suites without this block have no control behaviour or wording. |
+| `scorer_modules` | Optional list of Python files (relative to the suite directory) or dotted module names imported before the suite is loaded, so a suite can ship its own scorers, metrics and sections. |
+
+Example:
+
+```yaml
+title: Review quality
+question: Do review agents catch planted bugs without raising false alarms?
+headline_metrics: [review.flagged_planted, review.false_alarm, common.cost_usd]
+primary_outcome: [review.flagged_planted, review.false_alarm]
+badges: []
+panel_sections: [result_line, agent_report, verdict_findings, actions, checks, changes, prompt, artifacts]
+explainer: A reviewer that flags everything would score well on the first column, so read it with the second.
+```
+
+#### Run-detail sections
+
+Core sections: `agent_report` (handoff summary, verdict), `result_line` (the one-line result summary), `actions` (first 15 tool calls), `checks` (every metric of the fixture's scorers with its label and pass / fail / n/a), `changes` (coloured diff), `prompt` (prompt and CLAUDE.md), `artifacts` (links). Scorer modules contribute `lookups` (memory scorers), `verdict_findings` (review scorers) and `hidden_checks` (outcome scorers).
 
 ### Add a scorer
 
-In a module under `evals/harness/scorers/`, register a function over the run context:
+In a module under `evals/harness/scorers/` (or one listed in a suite's `scorer_modules`), declare the metadata of the metrics the scorer emits next to the scorer, and register a function over the run context:
 
 ```python
-from . import scorer
+from evals.harness.extensions import esc, register_sample_hook, register_section
+from evals.harness.metrics import HIGHER_BETTER, metric
+from evals.harness.scorers import scorer
 
-@scorer("memory.my_metric")
-def my_metric(ctx):
-    return {"memory.my_metric": True}   # bool, int, float or None (None renders as n/a)
+@scorer("toy.check", metrics=[
+    metric("toy.passed", "Toy passed", "The toy check passed.", "bool", HIGHER_BETTER,
+           phrase="passed the toy check"),       # phrase: "agents <phrase> in N of M runs"
+])
+def toy_check(ctx):
+    return {"toy.passed": True}   # bool, int, float or None (None renders as n/a)
+
+# optional: an extra run-detail section; render(detail) returns an HTML fragment, escape everything with esc()
+register_section("toy_section", "Toy section", lambda detail: "<p>" + esc(detail["run"].fixture) + "</p>")
+
+# optional: flavour for the synthetic sample data (see harness/sample_results.py)
+register_sample_hook("toy.check", metrics=lambda ctx: None, artifacts=lambda ctx: None)
 ```
 
-Metric names should be namespaced by the scorer. Scorers may import only the public `agent_takt.traces` models, not scheduler, storage or git internals. If you add a new module, add it to `_IMPL_MODULES` in `evals/harness/scorers/__init__.py`. Then list the scorer in the `scorers:` of the fixtures that should use it.
+`metric(name, label, explanation, kind, direction, phrase="", inverted=False, outcome_label="")` takes `kind` of `bool`, `count`, `money` or `number` and `direction` of `higher_better`, `lower_better` or `neutral`. Metric names should be namespaced by the scorer. `detail` (given to section renderers) holds `run`, `fixture`, `metrics`, `run_dir`, `events` (tool-call events), `handoffs` (summary, verdict, block reason, risks), `codex` and `rep`. A section may also pass `render_text(detail) -> list[str]` to appear in the Markdown failure drill-down. `register_fixture_validator(fn)` lets a scorer module validate the fixture keys it owns. Sample hooks receive a mutable context (`fixture`, `rng`, `metrics`, `events`, `artifacts`, `handoff`, `strength`, `control`, and `ok` for the artifacts phase) and only run for fixtures that list the scorer. Scorers may import only the public `agent_takt.traces` models, not scheduler, storage or git internals. A new built-in module must be added to `_IMPL_MODULES` in `evals/harness/scorers/__init__.py`. Then list the scorer in the `scorers:` of the fixtures that should use it.
+
+### Add a target
+
+A target is the project agents work on: `evals/targets/<target>/`. The harness assumes no language or test runner; everything about the toolchain is in `evals/targets/<target>/target.yaml`:
+
+| Key | Meaning |
+|---|---|
+| `language` | Language name written to the sandbox's takt config. |
+| `test_command` | Runs the project's tests in the target root; pass = exit code 0. Used for `common.target_tests_pass`, for the sandbox's takt config and by the mutant scorer (which runs it with the module swapped). |
+| `build_check_command` | Build/syntax check command written to the sandbox's takt config. |
+| `hidden_check_command` | Command template that runs one hidden check file, with a `{file}` placeholder (path relative to the scratch copy); pass = exit code 0. |
+| `result_counts` | Optional `{passed: <regex>, failed: <regex>}`; the first group of each regex is summed over the command output. Counts are `null` when absent. |
+| `ignore` | Glob patterns excluded when the target is copied into a sandbox or scratch copy and from `final.diff`. |
+| `hidden_check_dest` | Directory inside the scratch copy where hidden check files are placed (default `tests/`). |
+
+`invoicekit` declares the Python values (`python -m pytest -q`, `python -m pytest -q -p no:cacheprovider {file}`, `(\d+) passed` / `(\d+) (?:failed|errors?)`, ignoring `__pycache__`, `*.pyc`, `.pytest_cache`, `.venv`). A shell-script project would declare `test_command: sh run_tests.sh` and `hidden_check_command: sh {file}`.
 
 ### Add a configuration
 

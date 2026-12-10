@@ -22,6 +22,7 @@ from typing import Any, Callable, Iterable, Iterator
 
 from agent_takt.traces.models import EVENT_TOOL_CALL
 
+from ..metrics import MetricInfo, register_metrics
 from ..models import RunContext
 
 MetricValue = bool | int | float | None
@@ -31,6 +32,7 @@ ALWAYS_ON: tuple[str, ...] = ("common",)
 _IMPL_MODULES: tuple[str, ...] = ("common", "outcome", "memory", "review")
 
 _REGISTRY: dict[str, ScorerFn] = {}
+_DECLARED: dict[str, tuple[str, ...]] = {}  # scorer name -> metric names it declared
 _loaded = False
 
 
@@ -41,8 +43,13 @@ class UnknownScorerError(KeyError):
         return str(self.args[0]) if self.args else ""
 
 
-def scorer(name: str) -> Callable[[ScorerFn], ScorerFn]:
-    """Decorator registering ``fn`` under ``name``."""
+def scorer(name: str, metrics: Iterable[MetricInfo] = ()) -> Callable[[ScorerFn], ScorerFn]:
+    """Decorator registering ``fn`` under ``name``.
+
+    ``metrics`` declares the metadata (label, explanation, kind, direction,
+    verb phrase) of the metrics this scorer emits; they are added to the metric
+    registry so reports can render them.
+    """
     if not isinstance(name, str) or not name.strip():
         raise ValueError("scorer name must be a non-empty string")
 
@@ -52,13 +59,16 @@ def scorer(name: str) -> Callable[[ScorerFn], ScorerFn]:
         existing = _REGISTRY.get(name)
         if existing is not None and existing is not fn:
             raise ValueError(f"scorer {name!r} is already registered")
+        declared = tuple(metrics)
+        register_metrics(declared)
         _REGISTRY[name] = fn
+        _DECLARED[name] = tuple(m.name for m in declared)
         return fn
 
     return decorate
 
 
-def _load_implementations() -> None:
+def load_implementations() -> None:
     """Import implementation submodules that exist; ignore ones that don't."""
     global _loaded
     if _loaded:
@@ -73,13 +83,19 @@ def _load_implementations() -> None:
                 raise
 
 
+def declared_metrics(name: str) -> tuple[str, ...]:
+    """Names of the metrics the scorer ``name`` declared when it was registered."""
+    load_implementations()
+    return _DECLARED.get(name, ())
+
+
 def known_scorers() -> list[str]:
-    _load_implementations()
+    load_implementations()
     return sorted(_REGISTRY)
 
 
 def get_scorer(name: str) -> ScorerFn:
-    _load_implementations()
+    load_implementations()
     try:
         return _REGISTRY[name]
     except KeyError:
@@ -90,7 +106,7 @@ def get_scorer(name: str) -> ScorerFn:
 
 def always_on_scorers() -> list[str]:
     """Always-on scorer names that are currently registered."""
-    _load_implementations()
+    load_implementations()
     return [n for n in ALWAYS_ON if n in _REGISTRY]
 
 
@@ -249,6 +265,8 @@ def full_tool_result(
 
 __all__ = [
     "ALWAYS_ON",
+    "declared_metrics",
+    "load_implementations",
     "MetricValue",
     "ScorerFn",
     "UnknownScorerError",

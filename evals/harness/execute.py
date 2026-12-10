@@ -25,6 +25,7 @@ import traceback
 from pathlib import Path
 from typing import Any, Mapping
 
+from . import targets
 from .models import RunResult, RunSpec
 
 _SANDBOXES: dict[int, Any] = {}  # id(RunResult) -> live Sandbox awaiting cleanup
@@ -155,11 +156,9 @@ def first_user_message(raw_jsonl: Path) -> str | None:
     return None
 
 
-_NOISE_PATH = re.compile(r"(^|/)__pycache__(/|$)|\.pyc$")
-
-
-def clean_diff(diff: str) -> str:
-    """Drop ``__pycache__``/``*.pyc`` stanzas; summarise other binary stanzas on one line."""
+def clean_diff(diff: str, ignore: tuple[str, ...] | list[str] = ()) -> str:
+    """Drop stanzas for paths matching the target's ``ignore`` patterns; summarise binary stanzas on one line."""
+    spec = targets.TargetSpec(name="", ignore=tuple(ignore))
     stanzas = re.split(r"(?m)^(?=diff --git )", diff)
     kept: list[str] = []
     binaries: list[str] = []
@@ -170,7 +169,7 @@ def clean_diff(diff: str) -> str:
         header = stanza.splitlines()[0]
         m = re.match(r"diff --git a/(.*) b/(.*)$", header)
         path = m.group(2) if m else ""
-        if _NOISE_PATH.search(path):
+        if path and targets.is_ignored(path, spec):
             continue
         if re.search(r"(?m)^(Binary files .* differ|GIT binary patch)$", stanza):
             binaries.append(path)
@@ -372,7 +371,10 @@ def _execute(
         telemetry_artifacts = collect_telemetry(sandbox.root, tree_ids, run_dir)
         capture_prompts(sandbox.root, run_ids, run_dir, logger)
 
-        diff = clean_diff(takt_adapter.final_diff(sandbox.root, sandbox.base_sha, sandbox.root_id))
+        diff = clean_diff(
+            takt_adapter.final_diff(sandbox.root, sandbox.base_sha, sandbox.root_id),
+            targets.load_target(fixture.target).ignore,
+        )
         diff_path = run_dir / "final.diff"
         diff_path.write_text(diff, encoding="utf-8")
 

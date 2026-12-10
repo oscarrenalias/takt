@@ -52,13 +52,14 @@ class Fixture:
     seed: dict[str, Any] = field(default_factory=dict)
     beads: list[dict[str, Any]] = field(default_factory=list)
     followups: bool = False
-    checks: dict[str, Any] = field(default_factory=dict)  # hidden_tests, mutants
-    # planted: memory_markers, doc_ids, write_markers, review_markers, clean
+    checks: dict[str, Any] = field(default_factory=dict)  # keys owned by the scorer modules
+    # opaque mapping passed through to the scorers (its keys are scorer-owned)
     planted: dict[str, Any] = field(default_factory=dict)
     scorers: list[str] = field(default_factory=list)
     path: Path | None = None  # fixture directory
-    kind: str = ""  # "control" for fixtures with no planted fact
+    kind: str = ""  # "control" marks fixtures a suite's control block treats separately
     primary: str | None = None  # boolean metric that defines the fixture's primary outcome
+    shows: dict[str, str] = field(default_factory=dict)  # what the task tests: {text, source}
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -165,7 +166,7 @@ class RunContext:
 
 @dataclass
 class ScoreResult:
-    """Metrics returned by one scorer (namespaced names, e.g. memory.searched)."""
+    """Metrics returned by one scorer (namespaced names, e.g. ``common.cost_usd``)."""
 
     scorer: str
     metrics: dict[str, bool | int | float | None] = field(default_factory=dict)

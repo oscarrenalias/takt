@@ -26,6 +26,9 @@ beads:
 followups: false
 checks:
   hidden_tests: checks/test_hidden.py
+shows:
+  text: "Monetary values are integer cents and averages use banker's rounding"
+  source: "ADR"
 planted:
   memory_markers: ["banker", "integer cents"]
   doc_ids: ["ADR-5e1c7a42"]

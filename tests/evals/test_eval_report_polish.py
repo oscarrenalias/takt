@@ -31,7 +31,7 @@ def test_axes_are_labelled_and_variants_described(page):
     head = page[page.index('class="matrix"'):page.index("<tbody>", page.index('class="matrix"'))]
     assert 'Task<div class="axis">rows = tasks (fixtures)</div>' in head
     assert 'class="spanhdr">Prompt variants' in head
-    assert 'class="cfgdesc">Memory section moved to the top' in head and "Model: claude-sonnet-5-5" in head
+    assert 'class="cfgdesc">Key instructions moved to the top' in head and "Model: claude-sonnet-5-5" in head
     score = page[page.index('class="score"'):]
     assert "<th>Prompt variant</th>" in score and "<th>Configuration</th>" not in score
     outside = page[:page.index('id="technical-details"')]
@@ -45,7 +45,7 @@ def test_every_row_states_what_a_square_means(page):
     meanings = [re.search(r'class="sqmean">([^<]*)<', r).group(1) for r in rows]
     assert len(meanings) == 8 and "Square =" not in matrix
     controls = [m for r, m in zip(rows, meanings) if 'class="tag">control' in r]
-    assert controls == ["✓ = task completed (control task)"] * 2
+    assert controls == ["✓ = task completed (control)"] * 2
     assert sum(m == "✓ = correct result" for m in meanings) >= 1
     assert all(m.startswith("✓ = ") for m in meanings)
 
@@ -76,8 +76,8 @@ def test_each_run_starts_with_a_result_summary_line(page, report_data):
     assert page.count('class="runsum"') == len([r for r in view["runs"]])
     lines = [html.unescape(_text(m)).split() for m in re.findall(r'<p class="runsum">(.*?)</p>', page)]
     joined = [" ".join(parts) for parts in lines]
-    pattern = re.compile(r"^Run \d: [✓✗·] (Correct result|Task completed) · Looked things up: (yes|no|n/a) · "
-                         r"Found the planted fact: (yes|no|n/a) · \$\d+\.\d+ · \d+ turns$")
+    pattern = re.compile(r"^Run \d: [✓✗·] (Correct result|Task completed) · Looked things up: (yes|no|n/a( \(control\))?) · "
+                         r"Found the planted fact: (yes|no|n/a( \(control\))?) · \$\d+\.\d+ · \d+ turns$")
     ok_lines = [ln for ln in joined if "Harness error" not in ln]
     assert ok_lines and all(pattern.match(ln) for ln in ok_lines), [ln for ln in ok_lines if not pattern.match(ln)][:3]
     assert sum("Harness error (not counted)" in ln for ln in joined) == 1
@@ -94,8 +94,8 @@ def test_run_summary_line_formats():
                     metrics={"common.bead_done": True, "common.cost_usd": 0.21, "common.turns": 7,
                              "memory.searched": False, "memory.found_planted": False})
     d = reporting.build_run_detail(__import__("pathlib").Path("."), run, fx)
-    assert d["summary_line"] == ("Run 2: ✓ Task completed · Looked things up: no · "
-                                 "Found the planted fact: n/a · $0.21 · 7 turns")
+    assert d["summary_line"] == ("Run 2: ✓ Task completed · Looked things up: n/a (control) · "
+                                 "Found the planted fact: n/a (control) · $0.21 · 7 turns")
     plain = RunResult(eval_id="E-1", takt_commit="c", config_name="baseline", config_fingerprint="f",
                       suite="smoke", fixture="x", rep=1, metrics={"outcome.hidden_tests_pass": False,
                                                                  "common.cost_usd": 1.5})
