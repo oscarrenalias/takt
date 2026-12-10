@@ -8,6 +8,7 @@ delegates to :mod:`agent_takt._assets`; prompt data structures come from
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -93,6 +94,17 @@ def generate_config_yaml(answers: InitAnswers) -> str:
     # Replace only the specific YAML key values to avoid corrupting other fields.
     text = re.sub(r'(default_runner:\s*)\S+', rf'\g<1>{answers.runner}', text)
     text = re.sub(r'(test_command:\s*).*', rf'\g<1>{answers.test_command}', text)
+    # Write the language and build-check answers so guardrail placeholders resolve.
+    text = re.sub(
+        r'(  test_command:.*)',
+        lambda m: (
+            m.group(1)
+            + f"\n  language: {json.dumps(answers.language)}"
+            + f"\n  build_check_command: {json.dumps(answers.build_check_command)}"
+        ),
+        text,
+        count=1,
+    )
     # Inject commit_bead_state so new projects opt-in to the explicit default.
     text = re.sub(
         r'(  test_timeout_seconds:\s*\d+)',

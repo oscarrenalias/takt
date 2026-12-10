@@ -197,6 +197,7 @@ class BeadExecutor:
                 root=runner_workdir,
                 templates_dir=self.config.templates_dir,
                 agent_types=self.config.agent_types,
+                common_config=self.config.common,
             )
             self.storage.record_guardrail_context(
                 bead,

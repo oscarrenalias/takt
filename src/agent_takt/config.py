@@ -9,6 +9,8 @@ import yaml
 @dataclass(frozen=True)
 class CommonConfig:
     test_command: str | None = None
+    language: str | None = None
+    build_check_command: str | None = None
     test_timeout_seconds: int = 120
     memory_cache_dir: Path | None = None
     commit_bead_state: bool = True
@@ -243,6 +245,8 @@ def load_config(root: Path) -> OrchestratorConfig:
     memory_cache_dir = Path(raw_cache_dir) if raw_cache_dir is not None else None
     common_config = CommonConfig(
         test_command=common.get("test_command", defaults.common.test_command),
+        language=common.get("language", defaults.common.language),
+        build_check_command=common.get("build_check_command", defaults.common.build_check_command),
         test_timeout_seconds=common.get("test_timeout_seconds", defaults.common.test_timeout_seconds),
         memory_cache_dir=memory_cache_dir,
         commit_bead_state=common.get("commit_bead_state", defaults.common.commit_bead_state),

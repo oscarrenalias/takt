@@ -108,6 +108,8 @@ Bundled guardrail templates may contain `{{PLACEHOLDER}}` tokens that are substi
 
 Substitution is performed by `onboarding.substitute_template_placeholders()`. The `takt init` command calls `onboarding.install_templates_with_substitution()`, which reads each bundled template, substitutes all recognised tokens, and writes the result to `templates/agents/`. Placeholders that appear in raw bundled templates are replaced in the installed copies — unrecognised `{{...}}` tokens are left as-is.
 
+The canonical templates in `templates/` keep the raw tokens, so placeholders are also resolved at load time: `prompts.apply_guardrail_placeholders()` substitutes `common.language`, `common.test_command` and `common.build_check_command` from `.takt/config.yaml` in both the worker prompt and the generated Claude exec-root `CLAUDE.md`. Unset values fall back to neutral wording (`code`, `the project test command`, `the project's quick syntax or compile check`). `common.language` and `common.build_check_command` are optional and written by `takt init`.
+
 ## Verdict-First Review and Test Results
 
 Review and tester beads produce structured verdict fields:
