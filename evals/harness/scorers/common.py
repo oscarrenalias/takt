@@ -157,6 +157,50 @@ def _sum_bead_telemetry(ctx: RunContext, keys: tuple[str, ...]) -> float | None:
     return total if found else None
 
 
+def _artifact_duration_s(art: Any) -> float | None:
+    if not isinstance(art, dict):
+        return None
+    metrics = art.get("metrics") if isinstance(art.get("metrics"), dict) else {}
+    for container, key, scale in ((art, "duration_ms", 0.001), (metrics, "duration_ms", 0.001),
+                                  (metrics, "duration_seconds", 1.0)):
+        v = _num(container.get(key))
+        if v is not None:
+            return v * scale
+    return None
+
+
+def _wall_clock(ctx: RunContext) -> float | None:
+    """Run wall clock: flat telemetry value, else summed telemetry duration, else bead metrics."""
+    flat = _sum_bead_telemetry(ctx, ("wall_clock_s", "wall_clock_seconds"))
+    if flat is not None:
+        return flat
+    artifacts = (ctx.telemetry or {}).get("artifacts")
+    total, found = 0.0, False
+    if isinstance(artifacts, dict):
+        for items in artifacts.values():
+            for art in items or []:
+                d = _artifact_duration_s(art)
+                if d is not None:
+                    total += d
+                    found = True
+    if found:
+        return total
+    try:
+        from agent_takt.bead_metrics import bead_wall_clock_seconds
+        from agent_takt.models import Bead
+    except ImportError:
+        return None
+    for bead in (ctx.beads or {}).values():
+        try:
+            secs = bead_wall_clock_seconds(Bead.from_dict(bead))
+        except Exception:  # noqa: BLE001 - incomplete bead dicts just don't contribute
+            continue
+        if secs is not None:
+            total += secs
+            found = True
+    return total if found else None
+
+
 def _status(ctx: RunContext) -> str:
     explicit = (ctx.telemetry or {}).get("status")
     if isinstance(explicit, str) and explicit:
@@ -204,7 +248,7 @@ def score_common(ctx: RunContext) -> dict[str, MetricValue]:
     metrics["common.cost_usd"] = _sum_bead_telemetry(ctx, ("cost_usd", "total_cost_usd"))
     turns = _sum_bead_telemetry(ctx, ("turns", "num_turns"))
     metrics["common.turns"] = int(turns) if turns is not None else None
-    metrics["common.wall_clock_s"] = _sum_bead_telemetry(ctx, ("wall_clock_s", "wall_clock_seconds"))
+    metrics["common.wall_clock_s"] = _wall_clock(ctx)
     if codex:
         metrics["common.tool_calls"] = None
         metrics["common.tool_errors"] = None

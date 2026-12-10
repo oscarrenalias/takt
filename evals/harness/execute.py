@@ -155,11 +155,54 @@ def first_user_message(raw_jsonl: Path) -> str | None:
     return None
 
 
+_NOISE_PATH = re.compile(r"(^|/)__pycache__(/|$)|\.pyc$")
+
+
+def clean_diff(diff: str) -> str:
+    """Drop ``__pycache__``/``*.pyc`` stanzas; summarise other binary stanzas on one line."""
+    stanzas = re.split(r"(?m)^(?=diff --git )", diff)
+    kept: list[str] = []
+    binaries: list[str] = []
+    for stanza in stanzas:
+        if not stanza.startswith("diff --git "):
+            kept.append(stanza)  # preamble, normally empty
+            continue
+        header = stanza.splitlines()[0]
+        m = re.match(r"diff --git a/(.*) b/(.*)$", header)
+        path = m.group(2) if m else ""
+        if _NOISE_PATH.search(path):
+            continue
+        if re.search(r"(?m)^(Binary files .* differ|GIT binary patch)$", stanza):
+            binaries.append(path)
+            continue
+        kept.append(stanza)
+    out = "".join(kept)
+    if binaries:
+        if out and not out.endswith("\n"):
+            out += "\n"
+        out += f"Binary files changed: {', '.join(binaries)}\n"
+    return out
+
+
+def telemetry_prompt(sandbox_root: Path, bead_id: str) -> str | None:
+    """The worker prompt (``prompt_text``) from the bead's telemetry artifacts, if any."""
+    tel_dir = Path(sandbox_root) / ".takt" / "telemetry" / bead_id
+    for path in sorted(tel_dir.glob("*.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        text = data.get("prompt_text") if isinstance(data, dict) else None
+        if isinstance(text, str) and text.strip():
+            return text
+    return None
+
+
 def capture_prompts(sandbox_root: Path, bead_ids: list[str], run_dir: Path, logger: logging.Logger) -> list[str]:
     """Save each run bead's prompt and CLAUDE.md under ``<run_dir>/prompts/``.
 
-    ``<bead_id>.prompt.txt`` is the first user message of the bead's raw
-    transcript; ``<bead_id>.CLAUDE.md`` is a copy of the sandbox's
+    ``<bead_id>.prompt.txt`` is the telemetry ``prompt_text`` when present,
+    else the first user message of the bead's raw transcript; ``<bead_id>.CLAUDE.md`` is a copy of the sandbox's
     ``.takt/agent-runs/<bead_id>/CLAUDE.md``. Missing sources are skipped and
     logged; this never raises. Returns the names of the files written.
     """
@@ -167,8 +210,8 @@ def capture_prompts(sandbox_root: Path, bead_ids: list[str], run_dir: Path, logg
     out_dir = Path(run_dir) / "prompts"
     for bead_id in bead_ids:
         try:
-            prompt = None
-            for raw in sorted((Path(sandbox_root) / ".takt" / "traces" / bead_id).glob("*.raw.jsonl")):
+            prompt = telemetry_prompt(sandbox_root, bead_id)
+            for raw in () if prompt is not None else sorted((Path(sandbox_root) / ".takt" / "traces" / bead_id).glob("*.raw.jsonl")):
                 prompt = first_user_message(raw)
                 if prompt is not None:
                     break
@@ -292,7 +335,7 @@ def _execute(
     fixture = load_fixture(run_spec.fixture_path)
     result.fixture = fixture.name
     result.takt_commit = configs.takt_commit(repo)
-    result.config_fingerprint = configs.fingerprint(config, repo)
+    result.config_fingerprint = configs.fingerprint(config, repo, fixture.target)
     result.models = configs.resolve_models(config, repo)
     logger.info("run start: suite=%s fixture=%s config=%s rep=%s", run_spec.suite, fixture.name, config.name, run_spec.rep)
 
@@ -329,7 +372,7 @@ def _execute(
         telemetry_artifacts = collect_telemetry(sandbox.root, tree_ids, run_dir)
         capture_prompts(sandbox.root, run_ids, run_dir, logger)
 
-        diff = takt_adapter.final_diff(sandbox.root, sandbox.base_sha, sandbox.root_id)
+        diff = clean_diff(takt_adapter.final_diff(sandbox.root, sandbox.base_sha, sandbox.root_id))
         diff_path = run_dir / "final.diff"
         diff_path.write_text(diff, encoding="utf-8")
 
