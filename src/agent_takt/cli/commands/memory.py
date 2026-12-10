@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import argparse
-import os
 from pathlib import Path
 
 from ...config import load_config
 from ...console import ConsoleReporter
 from ...documents.index import document_index_db, index_stats
+from ...paths import memory_db_path
 from ...memory import add_entry, configure_model_cache_dir, delete_entry, ingest_file, init_db, list_namespaces, recent_entries, search, stats
 from ...storage import RepositoryStorage
 
@@ -17,8 +17,7 @@ def command_memory(
     console: ConsoleReporter,
 ) -> int:
     """Dispatch to `takt memory` sub-subcommands."""
-    env_db = os.environ.get("AGENT_MEMORY_DB")
-    db_path = Path(env_db) if env_db else storage.root / ".takt" / "memory" / "memory.db"
+    db_path = memory_db_path(storage.root)
 
     # Apply the configured model cache directory before any embed operations so
     # that all subcommands (not just `init`) resolve the model from the right path.
