@@ -64,7 +64,7 @@ def _stand_in():
 
     return SimpleNamespace(
         _executor=SimpleNamespace(
-            _followups=SimpleNamespace(_create_followups=noop),
+            _followups=SimpleNamespace(_create_followups=noop, _can_plan_corrective=lambda *a, **k: True),
             _finalizer=SimpleNamespace(_create_recovery_bead=noop),
             reevaluate_corrective_state=noop,
         )
@@ -76,6 +76,7 @@ def test_suppress_followups_wraps_stand_in():
     takt_adapter.suppress_followups(sched)
     assert sched._executor._followups._create_followups() == []
     assert sched._executor._finalizer._create_recovery_bead(object()) is None
+    assert sched._executor._followups._can_plan_corrective(object()) is False
 
 
 # Criterion 15
@@ -365,6 +366,62 @@ def ok_result_for(bead):
     from conftest import ok_result  # noqa: PLC0415
 
     return ok_result(bead)
+
+
+def _review_needs_changes(bead):
+    if bead.agent_type != "review":
+        return ok_result_for(bead)
+    return AgentRunResult(outcome="blocked", summary="no", verdict="needs_changes",
+                          block_reason="off-by-one in pagination", findings_count=1, requires_followup=True)
+
+
+def test_review_needs_changes_creates_no_corrective(tmp_path, fake_seeder, scripted_runner_cls):
+    runner = scripted_runner_cls(respond=_review_needs_changes)
+    fixture, sb = _build("smoke-review-planted-bug", tmp_path, runner, fake_seeder)
+    try:
+        takt_adapter.suppress_followups(sb.services[1])
+        status, beads = _run(fixture, sb)
+        assert status == "agent_blocked"
+        assert _all_ids(sb) == set(sb.bead_ids.values())
+        assert takt_adapter.unexpected_bead_ids(sb.services, sb.bead_ids.values()) == []
+        review = sb.services[0].load_bead(sb.bead_ids["review"])
+        assert review.handoff_summary.verdict == "needs_changes"
+    finally:
+        sandbox.destroy(sb)
+
+
+def test_run_one_review_needs_changes_is_not_harness_error(tmp_path, fake_seeder, scripted_runner_cls):
+    result = execute.run_one(
+        _spec("smoke-review-planted-bug", tmp_path),
+        runner=scripted_runner_cls(respond=_review_needs_changes), seeder=fake_seeder,
+    )
+    assert result.status == "agent_blocked", result.error
+    assert result.metrics["common.unexpected_beads"] == 0
+    assert result.metrics["review.flagged_planted"] is True
+
+
+def test_unexpected_bead_makes_run_harness_error(tmp_path, fake_seeder, scripted_runner_cls):
+    from evals.harness.models import RunSpec as _RS  # noqa: F401
+
+    created: list[str] = []
+
+    def on_run(bead, workdir):
+        if not created:
+            root = Path(workdir).parents[2]
+            from agent_takt.storage import RepositoryStorage
+
+            extra = RepositoryStorage(root).create_bead(
+                title="leak", agent_type="developer", description="x", parent_id=bead.feature_root_id)
+            created.append(extra.bead_id)
+
+    result = execute.run_one(
+        _spec("smoke-review-clean", tmp_path), runner=scripted_runner_cls(on_run=on_run), seeder=fake_seeder
+    )
+    assert created
+    assert result.status == "harness_error"
+    assert result.error == f"unexpected beads created: {created[0]}"
+    assert result.metrics["common.unexpected_beads"] == 1
+    assert list((Path(result.artifact_path) / "beads").glob("*.json"))  # artifacts still collected
 
 
 def test_run_one_low_cycle_cap_times_out(tmp_path, fake_seeder, scripted_runner_cls):

@@ -22,6 +22,7 @@ SUPPRESSED_ATTRIBUTES: tuple[str, ...] = (
     "_executor._followups._create_followups",
     "_executor._finalizer._create_recovery_bead",
     "_executor.reevaluate_corrective_state",
+    "_executor._followups._can_plan_corrective",
 )
 
 
@@ -58,6 +59,8 @@ def suppress_followups(scheduler: Any) -> None:
         "_executor._followups._create_followups": lambda *a, **k: [],
         "_executor._finalizer._create_recovery_bead": lambda *a, **k: None,
         "_executor.reevaluate_corrective_state": lambda *a, **k: None,
+        # Gate consulted by the finalize, recovery and reevaluate corrective paths.
+        "_executor._followups._can_plan_corrective": lambda *a, **k: False,
     }
     for path, fn in replacements.items():
         owner, leaf = _resolve_parent(scheduler, path)
@@ -199,6 +202,12 @@ def final_diff(sandbox_root: Path, base_sha: str, root_id: str) -> str:
     if proc.returncode != 0:
         raise AdapterError(f"git diff failed: {proc.stderr.strip()}")
     return proc.stdout
+
+
+def unexpected_bead_ids(services, expected_ids) -> list[str]:
+    """IDs of beads in the sandbox that are neither fixture seed nor run beads."""
+    expected = set(expected_ids)
+    return sorted(b.bead_id for b in services[0].list_beads() if b.bead_id not in expected)
 
 
 def export_beads(services, ids) -> list[dict[str, Any]]:
