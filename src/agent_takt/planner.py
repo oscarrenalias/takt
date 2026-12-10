@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .doc_refs import normalize_linked_docs
 from .documents.frontmatter import read_frontmatter_file
-from .models import BEAD_DONE, BEAD_READY, PlanChild, PlanProposal
+from .models import BEAD_DONE, BEAD_READY, PlanChild, PlanProposal, utc_now
 from .runner import AgentRunner
 from .storage import RepositoryStorage
 
@@ -70,6 +70,34 @@ class PlanningService:
                 out.append(spec_ref)
         return out
 
+    def _record_planner_telemetry(self, bead_id: str, telemetry: dict | None) -> None:
+        """Attribute the planner run's cost/duration/model to the epic bead (never raises)."""
+        if not telemetry:
+            return
+        try:
+            metrics = {k: v for k, v in telemetry.items() if k not in ("prompt_text", "response_text")}
+            metrics["attempt"] = 1
+            bead = self.storage.load_bead(bead_id)
+            bead.metadata["telemetry"] = metrics
+            bead.metadata["telemetry_history"] = [dict(metrics)]
+            self.storage.save_bead(bead)
+            now = utc_now()
+            self.storage.write_telemetry_artifact(
+                bead_id=bead_id,
+                agent_type="planner",
+                attempt=1,
+                started_at=now,
+                finished_at=now,
+                outcome="completed",
+                prompt_text=None,
+                response_text=None,
+                parsed_result=None,
+                metrics=dict(metrics),
+                error=None,
+            )
+        except Exception:  # noqa: BLE001 - telemetry must not break planning
+            pass
+
     def persist_plan(
         self, proposal: PlanProposal, *, spec_ref: str | None = None, spec_stem: str | None = None
     ) -> list[str]:
@@ -90,6 +118,7 @@ class PlanningService:
             linked_docs=self._docs(proposal.linked_docs, spec_ref, spec_stem),
         )
         created = [epic.bead_id]
+        self._record_planner_telemetry(epic.bead_id, proposal.telemetry)
 
         if proposal.feature is not None:
             title_to_id = {"EPIC": epic.bead_id}

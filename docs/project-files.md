@@ -207,6 +207,8 @@ Path: `.takt/telemetry/<bead_id>/<n>.json`, where `<n>` is the 1-based attempt n
 | `error` | object or null | always | Error details (string-to-string map) when the attempt failed. |
 | `trace_refs` | array of integer | optional | Seq numbers of [trace](#traces) records captured for this attempt; added after the file is first written. |
 
+Planner runs are attributed to the epic bead created by `takt plan` (`agent_type` `planner`): its `metadata.telemetry`, `metadata.telemetry_history` and an `attempt` 1 artifact carry the planner's cost, duration, model and token counts (`prompt_text`, `response_text` and `parsed_result` are `null`). This is additive; plan JSON files written with `--output` may also carry an optional top-level `telemetry` object. `takt telemetry` derives `aggregates.total_cost_usd` and `aggregates.by_model` from the same source (the sum of per-attempt artifact `metrics.cost_usd`, falling back to the bead's `metadata.telemetry.cost_usd` when it has no artifact), so the by-model costs sum to the total. The per-bead `cost_usd` in the `beads` list still shows the latest attempt only.
+
 ## version.json
 
 Path: `.takt/version.json`. Written by `takt init` and `takt upgrade` (`src/agent_takt/onboarding/version.py`), always overwritten whole. The file is absent in projects that have never run either command.

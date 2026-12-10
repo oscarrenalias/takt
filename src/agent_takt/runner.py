@@ -989,6 +989,7 @@ class ClaudeCodeAgentRunner(AgentRunner):
         self, spec_text: str, *, root: Path | None = None, spec_id: str | None = None
     ) -> PlanProposal:
         sessions: list[TraceSession] = []
+        start = time.monotonic()
         try:
             payload, _response = self._exec_json_with_response(
                 build_planner_prompt(spec_text, root=root, spec_id=spec_id),
@@ -1014,10 +1015,34 @@ class ClaudeCodeAgentRunner(AgentRunner):
                 linked_docs=payload["linked_docs"],
                 feature=self._parse_plan_child(payload["feature"]),
                 trace_sessions=list(sessions),
+                telemetry=self._planner_telemetry(_response, int((time.monotonic() - start) * 1000)),
             )
         except Exception as exc:
             attach_trace_sessions(exc, sessions)
             raise
+
+    def _planner_telemetry(self, response: object, duration_ms: int) -> dict | None:
+        """Lightweight planner-run metrics (no prompt/response text) from the Claude envelope."""
+        if not isinstance(response, dict):
+            return None
+        usage = response.get("usage") or {}
+        requested = self.config.model_for("claude", "planner")
+        models = _models_from_usage(response.get("modelUsage"))
+        return {
+            "model_requested": requested,
+            "models": models,
+            "model": primary_model(models, requested),
+            "cost_usd": response.get("total_cost_usd"),
+            "duration_ms": duration_ms,
+            "duration_api_ms": response.get("duration_api_ms"),
+            "num_turns": response.get("num_turns"),
+            "input_tokens": usage.get("input_tokens"),
+            "output_tokens": usage.get("output_tokens"),
+            "cache_creation_tokens": usage.get("cache_creation_input_tokens"),
+            "cache_read_tokens": usage.get("cache_read_input_tokens"),
+            "session_id": response.get("session_id"),
+            "source": "provider",
+        }
 
     def _parse_plan_child(self, payload: dict) -> PlanChild:
         child_data = dict(payload)

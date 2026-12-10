@@ -129,7 +129,25 @@ def aggregate_telemetry(
     model_records: dict[str, list[dict]] = {}
 
     for bead in beads:
-        for rec in _bead_model_and_cost(storage, bead.bead_id):
+        # Single cost source: per-artifact records (all attempts). Beads with no
+        # artifact cost fall back to their lightweight metadata cost, attributed
+        # to the same by_model structure, so total_cost_usd == sum(by_model costs).
+        recs = _bead_model_and_cost(storage, bead.bead_id)
+        bead_cost: float | None = None
+        artifact_costs = [r["cost_usd"] for r in recs if r["cost_usd"] is not None]
+        if artifact_costs:
+            bead_cost = float(sum(artifact_costs))
+        else:
+            bead_cost = _bead_cost_usd(bead)
+            if bead_cost is not None:
+                tel = (bead.metadata or {}).get("telemetry") or {}
+                recs = recs + [{
+                    "model": tel.get("model") or tel.get("model_requested") or "unknown",
+                    "duration_ms": tel.get("duration_ms"),
+                    "cost_usd": bead_cost,
+                    "num_turns": tel.get("num_turns"),
+                }]
+        for rec in recs:
             model_records.setdefault(rec["model"], []).append(rec)
 
         by_status[bead.status] += 1
@@ -143,9 +161,8 @@ def aggregate_telemetry(
         if turns is not None:
             turns_values.append(turns)
 
-        cost = _bead_cost_usd(bead)
-        if cost is not None:
-            cost_usd_values.append(cost)
+        if bead_cost is not None:
+            cost_usd_values.append(bead_cost)
 
         if bead.retries > 0:
             retry_count += 1
