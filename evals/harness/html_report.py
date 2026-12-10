@@ -14,37 +14,75 @@ import os
 from pathlib import Path
 from typing import Any
 
+from evals.harness import metrics as metrics_mod
 from evals.harness.reporting import (
-    MAX_TOOL_CALLS,
     NA,
     build_compare_data,
     build_report_data,
+    build_run_detail,
 )
 
-ARTIFACTS = ("final.diff", "harness.log", "hidden-checks.json", "run.json", "traces")
+ARTIFACTS = ("final.diff", "harness.log", "hidden-checks.json", "run.json", "prompts", "traces")
 
 CSS = """
 :root{color-scheme:light dark;--bg:#fff;--fg:#1c2127;--muted:#5d6670;--line:#d7dce1;--card:#f5f7f9;
---accent:#2b6cb0;--accent-rgb:43 108 176;--track:#e4e8ec;--better:#1a7f4b;--worse:#b4382f;--na:#6b737b;--warn-bg:#fff4d6;--warn-line:#d19a00}
+--accent:#3b5b8c;--track:#e4e8ec;--ok:#1a7f4b;--ok-bg:#dff3e7;--bad:#b4382f;--bad-bg:#f8e0dd;--na:#6b737b;
+--warn-bg:#fff4d6;--warn-line:#d19a00;--add-bg:#e3f5e9;--del-bg:#fbe5e2;--hl:#fbf6e6}
 @media (prefers-color-scheme:dark){:root{--bg:#14181c;--fg:#e6e9ec;--muted:#9aa4ae;--line:#2d343b;--card:#1d2328;
---accent:#6aa5e0;--accent-rgb:106 165 224;--track:#2a3138;--better:#4cc38a;--worse:#ef7b72;--na:#8a939c;--warn-bg:#3a3014;--warn-line:#b38600}}
-body{margin:0;padding:24px 32px;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-h1{font-size:22px;margin:0 0 12px}h2{font-size:18px;margin:32px 0 8px;border-bottom:1px solid var(--line);padding-bottom:4px}h3{font-size:15px;margin:20px 0 6px}
-h4{font-size:13px;margin:12px 0 4px}
-table{border-collapse:collapse;font-variant-numeric:tabular-nums;margin:8px 0}th,td{border:1px solid var(--line);padding:4px 10px;text-align:left;vertical-align:middle}
-th{background:var(--card)}th.sortable{cursor:pointer}
-.tiles{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}.tile{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 14px;min-width:80px}
-.tile b{display:block;font-size:20px;font-variant-numeric:tabular-nums}.tile span{color:var(--muted);font-size:12px}
-.meta{color:var(--muted)}.meta b{color:var(--fg)}code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
-pre{background:var(--card);border:1px solid var(--line);padding:8px;overflow:auto;white-space:pre-wrap}
-.cell{display:flex;align-items:center;gap:6px;white-space:nowrap}.pct{display:inline-block;min-width:3.6em;text-align:right}
-.n{color:var(--muted);font-size:12px}svg.bar{width:100px;height:12px}svg.bar .track{fill:var(--track)}svg.bar .fill{fill:var(--accent)}
-svg.bar .whisker{stroke:var(--fg);stroke-width:1.5}.better{color:var(--better)}.worse{color:var(--worse)}.neutral,.na{color:var(--na)}
-.delta{font-size:12px;font-weight:600}.heat td{text-align:center;background:rgb(var(--accent-rgb) / var(--a,0))}.heat td.nan{background:none;color:var(--na)}
+--accent:#8fb0e0;--track:#2a3138;--ok:#4cc38a;--ok-bg:#16382a;--bad:#ef7b72;--bad-bg:#3d1f1c;--na:#8a939c;
+--warn-bg:#3a3014;--warn-line:#b38600;--add-bg:#14301f;--del-bg:#3a1c19;--hl:#262418}}
+*{box-sizing:border-box}
+body{margin:0;padding:32px 24px 64px;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1280px;margin:0 auto}
+h1{font-size:28px;margin:0 0 6px;line-height:1.2}h2{font-size:19px;margin:40px 0 10px}h3{font-size:16px;margin:20px 0 6px}h4{font-size:13px;margin:14px 0 4px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.question{font-size:22px;line-height:1.35;margin:4px 0 24px;max-width:50em}
+.answer{border:1px solid var(--line);border-left:5px solid var(--accent);background:var(--card);border-radius:8px;padding:6px 20px 10px}
+.answer h2{margin:12px 0 6px}.answer ul{margin:0;padding-left:20px}.answer li{margin:8px 0}
+.conf{display:inline-block;margin-left:6px;padding:0 10px;border-radius:10px;border:1px solid var(--accent);color:var(--accent);font-size:13px;font-weight:600;white-space:nowrap}
+.conf.few{border-color:var(--na);color:var(--na)}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid var(--line);padding:6px 12px;text-align:left;vertical-align:top}
+th{background:var(--card);font-weight:600}
+.score td,.score th{vertical-align:middle}.score td.lown{color:var(--na)}
+.pct{color:var(--muted);font-size:13px;margin-left:4px}.arrow{font-size:12px;margin-left:6px;font-weight:700}.arrow.better{color:var(--ok)}.arrow.worse{color:var(--bad)}
+.help{cursor:help;color:var(--muted);font-weight:400;font-size:12px;margin-left:4px}
+details{border:1px solid var(--line);border-radius:6px;margin:8px 0;padding:4px 12px}summary{cursor:pointer;font-weight:600;padding:2px 0}
+details.how{margin-top:16px}details.how p{margin:6px 0}
+.filters{margin:6px 0 10px;display:flex;gap:20px;flex-wrap:wrap}.filters label{cursor:pointer}
+.matrix-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table.matrix{margin:0;width:100%;border-collapse:separate;border-spacing:0}
+table.matrix th,table.matrix td{border-width:0 0 1px 0;border-right:1px solid var(--line)}
+table.matrix thead th{position:sticky;top:0;background:var(--card);font-size:14px}
+table.matrix .cfgdesc{font-weight:400;color:var(--muted);font-size:12.5px;margin-top:2px;max-width:24em}
+table.matrix th.fxname{min-width:260px;max-width:340px;background:var(--bg);font-weight:400}
+table.matrix td.cellc{min-width:190px}
+tr.fx{cursor:pointer}tr.fx:hover th,tr.fx:hover td{background:var(--card)}tr.fx.differs th,tr.fx.differs td{background:var(--hl)}
+tr.fx.open th,tr.fx.open td{border-bottom-color:transparent}
+.fxdesc{color:var(--muted);font-size:13px;margin:2px 0}.planted{margin:6px 0 0;padding:0 0 0 10px;border-left:3px solid var(--line);color:var(--muted);font-size:13px;font-style:italic}
+.planted small{font-style:normal}
+.tag{display:inline-block;margin-left:6px;padding:0 8px;border-radius:9px;border:1px solid var(--line);color:var(--muted);font-size:12px;font-weight:600;vertical-align:1px}
+.sqs{display:flex;gap:5px;margin-bottom:6px}
+.sq{width:26px;height:26px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;cursor:pointer;border:1px solid transparent}
+.sq.ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok)}.sq.bad{background:var(--bad-bg);color:var(--bad);border-color:var(--bad)}
+.sq.na{background:var(--card);color:var(--na);border-color:var(--line)}
+.badges{display:flex;flex-wrap:wrap;gap:6px;font-size:12.5px}.badge{padding:0 8px;border-radius:9px;border:1px solid var(--line);color:var(--muted)}
+.cost{font-size:12.5px;color:var(--muted);margin-top:4px}
+.panel{position:sticky;left:0;max-width:calc(100vw - 48px);padding:14px 8px 18px;background:var(--bg)}
+.cols{display:flex;gap:14px;align-items:flex-start}.col{flex:1 1 0;min-width:300px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--bg);overflow:hidden}
+.col h3{margin:0 0 6px}.repsel{display:flex;gap:6px;margin-bottom:8px}.repbtn{font:inherit;font-size:13px;padding:1px 10px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);cursor:pointer}
+.repbtn.active{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.rep h4:first-child{margin-top:2px}.rep p{margin:4px 0}.rep ul,.rep ol{margin:4px 0;padding-left:20px}
+pre{margin:4px 0;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:6px;overflow:auto;max-height:340px;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
+pre.diff{white-space:pre}pre.diff span{display:block}pre.diff .add{background:var(--add-bg)}pre.diff .del{background:var(--del-bg)}pre.diff .hunk{color:var(--accent)}
+code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace}
+.pass{color:var(--ok);font-weight:700}.fail{color:var(--bad);font-weight:700}.muted,.na{color:var(--na)}
+.planted-yes{color:var(--ok);font-weight:600}.planted-no{color:var(--muted)}
+.links a,a{color:var(--accent)}.links a{margin-right:12px}
 .warn{background:var(--warn-bg);border-left:4px solid var(--warn-line);padding:8px 12px;margin:8px 0;font-weight:600}
-details{border:1px solid var(--line);border-radius:6px;margin:6px 0;padding:4px 10px}summary{cursor:pointer;font-weight:600}
-.links a{margin-right:12px;color:var(--accent)}button{font:inherit;padding:2px 10px;margin:4px 0}
-.badge{padding:1px 8px;border-radius:10px;border:1px solid var(--line);font-size:12px}
+.cell{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.n{color:var(--muted);font-size:12px}svg.bar{width:100px;height:12px}svg.bar .track{fill:var(--track)}svg.bar .fill{fill:var(--accent)}
+svg.bar .whisker{stroke:var(--fg);stroke-width:1.5}.better{color:var(--ok)}.worse{color:var(--bad)}.neutral{color:var(--na)}
+.delta{font-size:12px;font-weight:600}.heat td{text-align:center;background:rgb(59 91 140 / var(--a,0))}.heat td.nan{background:none;color:var(--na)}
+table.sortable th.sortable{cursor:pointer}.meta{color:var(--muted)}
 """
 
 JS = """
@@ -60,14 +98,36 @@ document.querySelectorAll('table.sortable').forEach(function(tbl){
   });
  });
 });
-document.querySelectorAll('button[data-expand]').forEach(function(b){
- b.addEventListener('click',function(){var open=b.getAttribute('data-open')!=='1';
-  document.querySelectorAll('details.run').forEach(function(d){d.open=open;});
-  b.setAttribute('data-open',open?'1':'0');b.textContent=open?'Collapse all':'Expand all';});
+function panelFor(row){return document.getElementById(row.getAttribute('data-panel'));}
+function toggle(row,force){var p=panelFor(row);if(!p)return;var open=force===undefined?p.hidden:force;p.hidden=!open;row.classList.toggle('open',open);}
+function selectRep(col,rep){
+ col.querySelectorAll('.repbtn').forEach(function(b){b.classList.toggle('active',b.getAttribute('data-rep')===rep);});
+ col.querySelectorAll('.rep').forEach(function(r){r.hidden=r.getAttribute('data-rep')!==rep;});
+}
+document.addEventListener('click',function(ev){
+ var t=ev.target;if(!t.closest)return;
+ var wc=t.closest('button.wc');
+ if(wc){var d=document.getElementById(wc.getAttribute('data-target'));if(d){d.hidden=!d.hidden;
+  var row=d.closest('tr');row.hidden=!row.querySelector('.diffbox:not([hidden])');}return;}
+ var rb=t.closest('button.repbtn');
+ if(rb){selectRep(rb.closest('.col'),rb.getAttribute('data-rep'));return;}
+ if(t.closest('a,summary,details,pre,button'))return;
+ var sq=t.closest('.sq');var row=t.closest('tr.fx');
+ if(!row)return;
+ toggle(row);
+ if(sq){var p=panelFor(row),c=sq.getAttribute('data-config');
+  var col=p&&p.querySelector('.col[data-config="'+c+'"]');if(col)selectRep(col,sq.getAttribute('data-rep'));}
 });
+function applyFilters(){
+ var diff=document.getElementById('f-differ'),fail=document.getElementById('f-fail');
+ document.querySelectorAll('tr.fx').forEach(function(r){
+  var hide=(diff&&diff.checked&&r.getAttribute('data-differs')!=='1')||(fail&&fail.checked&&r.getAttribute('data-fail')!=='1');
+  r.hidden=hide;var p=panelFor(r);if(p&&hide)p.hidden=true;if(hide)r.classList.remove('open');
+ });
+}
+['f-differ','f-fail'].forEach(function(id){var e=document.getElementById(id);if(e)e.addEventListener('change',applyFilters);});
 })();
 """
-
 
 def _e(x: Any) -> str:
     return html.escape(str(x), quote=True)
@@ -129,32 +189,6 @@ def _page(title: str, body: str) -> str:
     )
 
 
-def _tile(value: Any, label: str) -> str:
-    return f'<div class="tile"><b>{_e(value)}</b><span>{_e(label)}</span></div>'
-
-
-def _header_html(h: dict[str, Any], baseline: str | None) -> str:
-    out = [f"<h1>Eval report {_e(h['eval_id'])}</h1>", '<p class="meta">']
-    out.append(f"<b>Eval id</b> {_e(h['eval_id'])} · <b>takt commit</b> {_e(', '.join(h['commits']) or NA)}")
-    if h.get("date"):
-        out.append(f" · <b>date</b> {_e(h['date'])}")
-    out.append(f" · <b>runner</b> {_e(', '.join(h['runners']) or NA)}")
-    out.append(f"<br><b>Models</b> {_e(', '.join(h['models']) or NA)}")
-    if baseline:
-        out.append(f" · <b>baseline configuration</b> {_e(baseline)}")
-    out.append("</p><ul>")
-    for c in h["configs"]:
-        out.append(f'<li>{_e(c["name"])} <span class="n">fingerprint {_e(", ".join(c["fingerprints"]) or NA)}</span></li>')
-    out.append('</ul><div class="tiles">')
-    out.append(_tile(h["total_runs"], "runs"))
-    for status, n in h["status_counts"]:
-        out.append(_tile(n, status))
-    cost = h["total_cost"]
-    out.append(_tile(f"${cost:.2f}" if cost is not None else NA, "total cost"))
-    out.append("</div>")
-    return "".join(out)
-
-
 def _headline_html(sd: dict[str, Any], idx: int) -> str:
     if not sd["rows"]:
         return "<p><em>No runs.</em></p>"
@@ -209,74 +243,290 @@ def _rel_link(results_dir: Path, target: Path) -> str:
         return target.as_posix()
 
 
-def _failure_html(f: dict[str, Any], results_dir: Path) -> str:
-    title = f"{f['suite']} / {f['fixture']} / {f['config']} / rep {f['rep']}"
-    out = [f'<details class="run"><summary>{_e(title)} <span class="n">{_e(", ".join(f["failed"]))}</span></summary>']
-    out.append(f"<p><b>Status</b> {_e(f['status'])} · <b>Failed metrics</b> {_e(', '.join(f['failed']))}</p>")
-    run_dir = f["run_dir"]
-    links = []
-    if run_dir is not None and Path(run_dir).is_dir():
-        for name in ARTIFACTS:
-            p = Path(run_dir) / name
-            if p.exists():
-                suffix = "/" if p.is_dir() else ""
-                links.append(f'<a href="{_e(_rel_link(results_dir, p) + suffix)}">{_e(name)}</a>')
-    out.append(f'<p class="links"><b>Artifacts</b> {"".join(links) or NA}</p>')
-    out.append(f"<h4>First {MAX_TOOL_CALLS} tool calls</h4>")
-    if f["codex"] or not f["has_events"]:
-        out.append(f"<p>{NA if f['codex'] else '<em>no trace events available</em>'}</p>")
+def _sq(ok: bool | None, status: str, rep: int, config: str, label: str) -> str:
+    if status == "harness_error":
+        cls, ch, what = "na", "!", "harness error (not counted)"
+    elif ok is True:
+        cls, ch, what = "ok", "✓", label
+    elif ok is False:
+        cls, ch, what = "bad", "✗", f"not: {label}"
     else:
-        out.append("<ol>" + "".join(f"<li><code>{_e(t)}</code> {_e(target)}</li>" for t, target in f["tool_calls"]) + "</ol>")
-    out.append("<h4>Search queries</h4>")
-    if f["searches"]:
-        out.append("<ul>" + "".join(
-            f"<li><code>{_e(c)}</code> → {_e(r) if r else '(no result excerpt)'}</li>" for c, r in f["searches"]) + "</ul>")
+        cls, ch, what = "na", "·", "not measured"
+    return (f'<span class="sq {cls}" data-config="{_e(config)}" data-rep="{rep}" role="img" '
+            f'aria-label="Rep {rep}: {_e(what)}" title="Rep {rep}: {_e(what)}">{ch}</span>')
+
+
+def _ratio(x: tuple[int, int] | None) -> str:
+    return f"{x[0]}/{x[1]}" if x else ""
+
+
+def _diff_pre(lines: list[str]) -> str:
+    out = []
+    for ln in lines:
+        if ln.startswith("+++") or ln.startswith("---") or ln.startswith("@@"):
+            cls = "hunk"
+        elif ln.startswith("+"):
+            cls = "add"
+        elif ln.startswith("-"):
+            cls = "del"
+        else:
+            cls = ""
+        out.append(f'<span class="{cls}">{_e(ln) or " "}</span>' if cls else f"<span>{_e(ln) or ' '}</span>")
+    return f'<pre class="diff">{"".join(out)}</pre>'
+
+
+def _links(results_dir: Path, run_dir: Path | None) -> str:
+    if run_dir is None:
+        return f"<p class=\"muted\">Artifacts: {NA}</p>"
+    links = [f'<a href="{_e(_rel_link(results_dir, run_dir))}/">run folder</a>']
+    for name in ARTIFACTS:
+        p = run_dir / name
+        if p.exists():
+            links.append(f'<a href="{_e(_rel_link(results_dir, p) + ("/" if p.is_dir() else ""))}">{_e(name)}</a>')
+    return f'<p class="links"><b>Artifacts</b> {"".join(links)}</p>'
+
+
+def _rep_html(d: dict[str, Any], results_dir: Path, hidden: bool) -> str:
+    out = [f'<div class="rep" data-rep="{d["rep"]}"{" hidden" if hidden else ""}>']
+    if d["status"] == "harness_error":
+        out.append(f'<p class="warn">Harness error: {_e(" ".join(str(d["error"] or NA).split())[:300])}</p>')
+    out.append("<h4>What the agent reported</h4>")
+    if d["handoffs"]:
+        for h in d["handoffs"]:
+            verdict = f' <span class="badge">verdict: {_e(h["verdict"])}</span>' if h["verdict"] else ""
+            block = f'<p class="fail">Blocked: {_e(h["block_reason"])}</p>' if h["block_reason"] else ""
+            out.append(f'<p>{_e(h["completed"]) or "<em>(no summary)</em>"}{verdict}</p>{block}')
     else:
-        out.append(f"<p>{NA if f['codex'] else '<em>none</em>'}</p>")
-    out.append("<h4>Hidden-check output</h4>")
-    if f["hidden"]:
-        for name, text in f["hidden"]:
-            out.append(f"<p><code>{_e(name)}</code></p><pre>{_e(text)}</pre>")
+        out.append("<p class=\"muted\"><em>no handoff recorded</em></p>")
+    out.append("<h4>Lookups</h4>")
+    if d["codex"]:
+        out.append(f"<p class=\"muted\">{NA}</p>")
+    elif d["lookups"]:
+        items = []
+        for lk in d["lookups"]:
+            flag = ('<span class="planted-yes">found the planted fact</span>' if lk["planted"]
+                    else '<span class="planted-no">planted fact not in result</span>')
+            ex = f' <span class="muted">{_e(lk["excerpt"])}</span>' if lk["excerpt"] else ""
+            items.append(f'<li><code>{_e(lk["query"])}</code> - {flag}{ex}</li>')
+        out.append("<ul>" + "".join(items) + "</ul>")
     else:
-        out.append("<p><em>none</em></p>")
+        out.append("<p class=\"muted\"><em>no lookups</em></p>")
+    out.append("<h4>What it did</h4>")
+    if d["codex"] or not d["has_events"]:
+        out.append(f"<p class=\"muted\">{NA if d['codex'] else '<em>no trace events available</em>'}</p>")
+    else:
+        extra = d["tool_call_total"] - len(d["tool_calls"])
+        more = f'<p class="muted">… and {extra} more tool calls</p>' if extra > 0 else ""
+        out.append("<ol>" + "".join(f"<li><code>{_e(t)}</code> {_e(tg)}</li>" for t, tg in d["tool_calls"]) + "</ol>" + more)
+    out.append("<h4>Checks</h4>")
+    if d["checks"]:
+        items = []
+        for c in d["checks"]:
+            if c["ok"] is True:
+                mark, val = '<span class="pass">✓</span>', ""
+            elif c["ok"] is False:
+                mark, val = '<span class="fail">✗</span>', ""
+            else:
+                v = c["value"]
+                mark, val = '<span class="na">·</span>', f' <span class="muted">{_e(NA if v is None else v)}</span>'
+            items.append(f'<li>{mark} {_e(c["label"])}{val}</li>')
+        out.append("<ul>" + "".join(items) + "</ul>")
+    else:
+        out.append("<p class=\"muted\"><em>none</em></p>")
+    for name, text in d["hidden"]:
+        out.append(f'<p class="muted">Hidden check output (<code>{_e(name)}</code>)</p><pre>{_e(text)}</pre>')
+    out.append("<h4>Changes</h4>")
+    if d["diff_lines"]:
+        out.append(_diff_pre(d["diff_lines"]))
+        if d["diff_total"] > len(d["diff_lines"]):
+            href = _rel_link(results_dir, d["diff_path"])
+            out.append(f'<p class="muted">Showing {len(d["diff_lines"])} of {d["diff_total"]} lines - '
+                       f'<a href="{_e(href)}">full final.diff</a></p>')
+    else:
+        out.append("<p class=\"muted\"><em>no changes recorded</em></p>")
+    out.append("<h4>Prompt</h4>")
+    if d["prompts"]:
+        for p in d["prompts"]:
+            out.append(f'<details><summary>Prompt sent to {_e(p["bead_id"])}</summary>'
+                       f'<pre>{_e(p["prompt"]) if p["prompt"] is not None else "(not captured)"}</pre></details>')
+            out.append(f'<details><summary>CLAUDE.md for {_e(p["bead_id"])}</summary>'
+                       f'<pre>{_e(p["claude_md"]) if p["claude_md"] is not None else "(not captured)"}</pre></details>')
+    else:
+        out.append("<p class=\"muted\"><em>prompt not captured</em></p>")
+    out.append(_links(results_dir, d["run_dir"]))
+    out.append("</div>")
+    return "".join(out)
+
+
+def _panel_html(view: dict[str, Any], row: dict[str, Any], rows_detail: dict[str, list[dict[str, Any]]],
+                results_dir: Path, panel_id: str, colspan: int) -> str:
+    cols = []
+    for cfg in view["configs"]:
+        reps = rows_detail.get(cfg["name"], [])
+        first_bad = next((i for i, d in enumerate(reps) if d["ok"] is False), 0)
+        sel = "".join(
+            f'<button type="button" class="repbtn{" active" if i == first_bad else ""}" data-rep="{d["rep"]}">Rep {d["rep"]}</button>'
+            for i, d in enumerate(reps))
+        body = "".join(_rep_html(d, results_dir, i != first_bad) for i, d in enumerate(reps)) or '<p class="muted">no runs</p>'
+        base = ' <span class="badge">baseline</span>' if cfg["is_baseline"] else ""
+        cols.append(f'<div class="col" data-config="{_e(cfg["name"])}"><h3>{_e(cfg["name"])}{base}</h3>'
+                    f'<div class="repsel">{sel}</div>{body}</div>')
+    return (f'<tr class="panel-row" id="{panel_id}" hidden><td colspan="{colspan}"><div class="panel">'
+            f'<div class="cols">{"".join(cols)}</div></div></td></tr>')
+
+
+def _answer_html(view: dict[str, Any]) -> str:
+    items = []
+    for a in view["answer"]:
+        conf = ""
+        if a["confidence"]:
+            few = " few" if a["confidence"].startswith("Too few") else ""
+            conf = f' <span class="conf{few}">{_e(a["confidence"])}</span>'
+        items.append(f"<li>{_e(a['text'])}{conf}</li>")
+    body = "<ul>" + "".join(items) + "</ul>" if items else "<p><em>No runs.</em></p>"
+    return f'<section class="answer"><h2>The answer</h2>{body}</section>'
+
+
+HOW_TO_READ = (
+    "Each row of the main table is one task (a fixture); each column is one configuration, meaning one version of the agent guardrails.",
+    "The squares in a cell are the repetitions of that task: a green check means the task's main outcome was achieved, a red cross means it was not, and a grey dot means it could not be measured.",
+    "The small badges count how many repetitions looked things up and found the planted fact; a task tagged control has no planted fact, so looking things up there is not expected.",
+    "Rows shaded yellow are ones where the configurations disagree. Use the filters to show only those rows or only the rows with failures.",
+    "Click a row, or one of its squares, to open a side-by-side comparison of every configuration for that task, with a Rep selector per column.",
+    "'What changed' under a configuration name shows how its guardrails differ from the checked-in ones.",
+)
+
+
+def _scoreboard_html(view: dict[str, Any]) -> str:
+    head = "".join(
+        f'<th>{_e(metrics_mod.label(m))}<span class="help" tabindex="0" title="{_e(metrics_mod.explanation(m) or metrics_mod.label(m))}">(?)</span></th>'
+        for m in view["headline"])
+    rows = []
+    for row in view["scoreboard"]:
+        cells = []
+        for m in view["headline"]:
+            c = row["cells"][m]
+            pct = f'<span class="pct">{_e(c["pct"])}</span>' if c["pct"] else ""
+            arrow = f'<span class="arrow {_e(c["tone"])}" aria-label="vs baseline">{c["arrow"]}</span>' if c["arrow"] else ""
+            cells.append(f'<td class="{"lown" if row["low_n"] or c["text"] == NA else ""}">{_e(c["text"])}{pct}{arrow}</td>')
+        base = ' <span class="badge">baseline</span>' if row["is_baseline"] else ""
+        rows.append(f'<tr><th scope="row">{_e(row["config"])}{base}'
+                    f'<div class="n">{row["runs"]} runs</div></th>{"".join(cells)}</tr>')
+    return (f'<table class="score"><thead><tr><th>Configuration</th>{head}</tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table>')
+
+
+def _matrix_html(view: dict[str, Any], results_dir: Path, sid: str) -> str:
+    cfgs = view["configs"]
+    colspan = len(cfgs) + 1
+    head, wc_cells = [], []
+    for i, c in enumerate(cfgs):
+        base = ' <span class="badge">baseline</span>' if c["is_baseline"] else ""
+        desc = f'<div class="cfgdesc">{_e(c["description"])}</div>' if c["description"] else ""
+        model = f'<div class="cfgdesc">Model: {_e(c["models"])}</div>' if c["models"] else ""
+        btn = ""
+        box = ""
+        if not c["is_baseline"]:
+            did = f"{sid}-wc-{i}"
+            btn = (f'<div><button type="button" class="repbtn wc" data-target="{did}">What changed</button></div>')
+            if c["guardrail_diff"].strip():
+                content = _diff_pre(c["guardrail_diff"].splitlines())
+            else:
+                content = '<p class="muted">No guardrail changes.</p>'
+            box = f'<div class="diffbox" id="{did}" hidden>{content}</div>'
+        head.append(f'<th scope="col">{_e(c["name"])}{base}{desc}{model}{btn}</th>')
+        wc_cells.append(f"<td>{box}</td>")
+    changes_row = f'<tr class="whatchanged" hidden><td></td>{"".join(wc_cells)}</tr>'
+    body = []
+    for fi, row in enumerate(view["matrix"]):
+        planted = ""
+        if row["planted"]:
+            planted = (f'<div class="planted">“{_e(row["planted"]["text"])}”<br>'
+                       f'<small>planted in {_e(row["planted"]["source"])}</small></div>')
+        control = '<span class="tag">control</span>' if row["control"] else ""
+        desc = f'<div class="fxdesc">{_e(row["description"])}</div>' if row["description"] else ""
+        cells = []
+        for c in cfgs:
+            cell = row["cells"][c["name"]]
+            sqs = "".join(_sq(r["ok"], r["status"], r["rep"], c["name"], row["primary_label"]) for r in cell["reps"])
+            badges = []
+            if cell["looked"]:
+                badges.append(f'<span class="badge">looked up {_ratio(cell["looked"])}</span>')
+            if cell["found"]:
+                badges.append(f'<span class="badge">found fact {_ratio(cell["found"])}</span>')
+            cost = f'<div class="cost">avg ${cell["cost"]:.2f}</div>' if cell["cost"] is not None else ""
+            cells.append(f'<td class="cellc"><div class="sqs">{sqs or NA}</div>'
+                         f'<div class="badges">{"".join(badges)}</div>{cost}</td>')
+        pid = f"{sid}-panel-{fi}"
+        cls = "fx differs" if row["differs"] else "fx"
+        body.append(
+            f'<tr class="{cls}" data-panel="{pid}" data-differs="{int(row["differs"])}" '
+            f'data-fail="{int(row["has_failure"])}"><th scope="row" class="fxname"><b>{_e(row["title"])}</b>{control}'
+            f'{desc}{planted}<div class="n">Square = {_e(row["primary_label"].lower())}</div></th>{"".join(cells)}</tr>')
+        detail: dict[str, list[dict[str, Any]]] = {}
+        fx = view["fixtures"].get(row["name"])
+        for r in sorted((r for r in view["runs"] if r.fixture == row["name"]), key=lambda r: r.rep):
+            detail.setdefault(r.config_name, []).append(build_run_detail(results_dir, r, fx))
+        body.append(_panel_html(view, row, detail, results_dir, pid, colspan))
+    return (f'<div class="matrix-wrap"><table class="matrix"><thead><tr><th scope="col">Task</th>{"".join(head)}</tr>'
+            f'{changes_row}</thead><tbody>{"".join(body)}</tbody></table></div>')
+
+
+def _technical_html(data: dict[str, Any], results_dir: Path) -> str:
+    h = data["header"]
+    out = ['<details class="tech" id="technical-details"><summary>Technical details</summary>']
+    out.append(f"<p><b>Eval id</b> {_e(h['eval_id'])} · <b>takt commit</b> {_e(', '.join(h['commits']) or NA)}"
+               f" · <b>runner</b> {_e(', '.join(h['runners']) or NA)} · <b>runs</b> {h['total_runs']} "
+               f"({_e(', '.join(f'{s}={n}' for s, n in h['status_counts']))})"
+               f" · <b>total cost</b> {('$' + format(h['total_cost'], '.2f')) if h['total_cost'] is not None else NA}</p>")
+    out.append("<h3>Configuration fingerprints</h3><ul>" + "".join(
+        f"<li>{_e(c['name'])} <code>{_e(', '.join(c['fingerprints']) or NA)}</code></li>" for c in h["configs"]) + "</ul>")
+    out.append('<p>Markdown version of this report: <a href="report.md">report.md</a></p>')
+    for i, sd in enumerate(data["suites"]):
+        out.append(f"<h3>Raw metrics: {_e(sd['suite'])}</h3><p class=\"meta\">Rates exclude harness_error runs and show 95% "
+                   "Wilson intervals. Deltas are versus the baseline configuration.</p>")
+        out.append(_headline_html(sd, i))
+        out.append(f"<h4>Per-fixture breakdown ({_e(sd['suite'])})</h4>")
+        out.append(_heatmaps_html(sd))
+    out.append("<h3>Harness errors</h3>")
+    if data["errors"]:
+        rows = "".join(
+            f"<tr><td>{_e(r.suite)}</td><td>{_e(r.fixture)}</td><td>{_e(r.config_name)}</td><td>{_e(r.rep)}</td>"
+            f"<td>{_e(' '.join(str(r.error or NA).split())[:300])}</td></tr>"
+            for r in data["errors"])
+        out.append("<table><thead><tr><th>Suite</th><th>Fixture</th><th>Config</th><th>Rep</th><th>Error</th></tr></thead>"
+                   f"<tbody>{rows}</tbody></table>")
+    else:
+        out.append("<p><em>None.</em></p>")
     out.append("</details>")
     return "".join(out)
 
 
 def render_report_html(results_dir: Path | str, suites_dir: Path | str | None = None) -> str:
-    """Render the self-contained HTML report for a results directory."""
+    """Render the self-contained plain-language HTML report for a results directory."""
     results_dir = Path(results_dir)
     data = build_report_data(results_dir, suites_dir)
     h = data["header"]
-    body = [_header_html(h, data["baseline"])]
-    for i, sd in enumerate(data["suites"]):
-        body.append(
-            f"<h2>Suite: {_e(sd['suite'])}</h2><p class=\"meta\">Rates exclude harness_error runs. "
-            "Deltas are versus the baseline configuration; lower is better for cost and turns.</p>"
-        )
-        body.append(_headline_html(sd, i))
-        body.append(f"<h3>Per-fixture breakdown ({_e(sd['suite'])})</h3>")
-        body.append(_heatmaps_html(sd))
-    body.append("<h2>Failure drill-down</h2>")
-    if data["failures"]:
-        body.append('<button type="button" data-expand="1" data-open="0">Expand all</button>')
-        body += [_failure_html(f, results_dir) for f in data["failures"]]
-    else:
-        body.append("<p><em>No failing runs.</em></p>")
-    body.append("<h2>Harness errors</h2>")
-    if data["errors"]:
-        rows = "".join(
-            f"<tr><td>{_e(r.suite)}</td><td>{_e(r.fixture)}</td><td>{_e(r.config_name)}</td><td>{_e(r.rep)}</td>"
-            f"<td>{_e(' '.join(str(r.error or NA).split())[:300])}</td></tr>"
-            for r in data["errors"]
-        )
-        body.append(
-            "<table><thead><tr><th>Suite</th><th>Fixture</th><th>Config</th><th>Rep</th><th>Error</th></tr></thead>"
-            f"<tbody>{rows}</tbody></table>"
-        )
-    else:
-        body.append("<p><em>None.</em></p>")
+    body = ["<main>"]
+    if not data["views"]:
+        body.append(f"<h1>Eval report {_e(h['eval_id'])}</h1><p><em>No runs.</em></p>")
+    for vi, view in enumerate(data["views"]):
+        sid = f"s{vi}"
+        title = view["title"] + (f" - {view['date']}" if view["date"] else "")
+        body.append(f'<section class="suite" id="{sid}"><h1>{_e(title)}</h1><p class="question">{_e(view["question"])}</p>')
+        body.append(_answer_html(view))
+        body.append('<details class="how"><summary>How to read this report</summary>'
+                    + "".join(f"<p>{_e(t)}</p>" for t in HOW_TO_READ) + "</details>")
+        body.append("<h2>Scoreboard</h2>" + _scoreboard_html(view))
+        body.append('<h2>Results by task</h2><div class="filters">'
+                    '<label><input type="checkbox" id="f-differ"> Only rows where configurations differ</label>'
+                    '<label><input type="checkbox" id="f-fail"> Only failures</label></div>')
+        body.append(_matrix_html(view, results_dir, sid))
+        body.append("</section>")
+    body.append(_technical_html(data, results_dir))
+    body.append("</main>")
     return _page(f"Eval report {h['eval_id']}", "\n".join(body))
+
 
 
 def render_compare_html(a: Path | str | dict[str, Any], b: Path | str | dict[str, Any]) -> str:

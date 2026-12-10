@@ -112,10 +112,10 @@ def test_html_and_markdown_show_same_numbers(tmp_path):
             elif agg and agg["mean"] is not None:
                 assert reporting._num(agg["mean"]) in md and reporting._num(agg["mean"]) in page
     # headline: configurations are rows and the always-on metrics are columns
-    header = next(ln for ln in md.splitlines() if ln.startswith("| Configuration"))
+    header = next(ln for ln in md.splitlines() if ln.startswith("| Configuration") and "common.bead_done" in ln)
     assert "common.bead_done" in header and "common.cost_usd" in header and "common.turns" in header
     assert any(ln.startswith("| baseline") for ln in md.splitlines())
-    minimal = next(ln for ln in md.splitlines() if ln.startswith("| minimal"))
+    minimal = next(ln for ln in md.splitlines() if ln.startswith("| minimal") and "(Δ " in ln)
     assert "(Δ " in minimal  # delta vs baseline
     wlo, whi = stats.wilson_interval(1, 2)
     assert f"[{wlo * 100:.0f}–{whi * 100:.0f}]" in md and f"[{wlo * 100:.0f}–{whi * 100:.0f}]" in page
@@ -144,7 +144,7 @@ def test_trace_text_is_escaped_and_no_external_assets(tmp_path):
 def test_failure_drilldown_collapsible_with_relative_links(tmp_path):
     results = _results(tmp_path)
     page = html_report.render_report_html(results)
-    assert page.count('<details class="run">') == 1 and "<details class=\"run\" open" not in page
+    assert "<details class=\"run\"" not in page  # drill-down moved into the matrix panels
     c = _parse(page)
     base = "runs/smoke/f1/baseline/1/"
     for name in ("final.diff", "harness.log", "hidden-checks.json", "run.json"):

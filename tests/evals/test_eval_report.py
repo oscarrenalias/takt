@@ -146,7 +146,7 @@ def test_report_excludes_harness_errors_from_rates(tmp_path):
     runs.append(_run(status="harness_error", rep=4, error="sandbox exploded", metrics={"common.bead_done": False}))
     write_results(tmp_path, runs, {"matrix": {"configs": ["baseline"]}})
     text = reporting.render_report(results)
-    row = next(ln for ln in text.splitlines() if ln.startswith("| baseline"))
+    row = next(ln for ln in text.splitlines() if ln.startswith("| baseline") and "(n=" in ln)
     assert "66.7%" in row and "(n=3)" in row
     errors = text.split("## Harness errors", 1)[1]
     assert "sandbox exploded" in errors and "f1" in errors
@@ -161,8 +161,8 @@ def test_report_baseline_choice_and_na_for_codex(tmp_path):
     d = write_results(tmp_path, runs, {"matrix": {"configs": ["zeta", "alpha"]}})
     text = reporting.render_report(d)
     assert "**Baseline configuration**: zeta" in text  # no 'baseline' config -> first listed
-    codex_row = next(ln for ln in text.splitlines() if ln.startswith("| zeta"))
-    assert "n/a" in codex_row
+    codex_rows = [ln for ln in text.splitlines() if ln.startswith("| zeta")]
+    assert any("n/a" in ln for ln in codex_rows)
     runs.append(_run(config="baseline", metrics={"common.bead_done": True}))
     d2 = write_results(tmp_path / "x", runs, None)
     assert "**Baseline configuration**: baseline" in reporting.render_report(d2)
@@ -343,7 +343,7 @@ def test_run_writes_runs_jsonl_eval_json_report_and_respects_parallel_cap(tmp_pa
     info = json.loads((eval_dir / "eval.json").read_text(encoding="utf-8"))
     assert info["matrix"]["runs"] == 6 and info["parallel"] == 2 and info["finished_at"]
     assert info["matrix"]["configs"] == ["baseline"]
-    assert (eval_dir / "report.md").read_text(encoding="utf-8").startswith("# Eval report")
+    assert (eval_dir / "report.md").read_text(encoding="utf-8").startswith("# Smoke")
     assert 1 < stub_spawn["peak"] <= 2
     assert len(stub_spawn["calls"]) == 6
 
@@ -370,7 +370,7 @@ def test_record_writes_history_and_report_main_roundtrip(tmp_path, capsys, stub_
     capsys.readouterr()
     assert cli.report_main([str(eval_dir)]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("# Eval report")
+    assert out.startswith("# Smoke")
     assert (eval_dir / "report.md").read_text(encoding="utf-8") in out
     assert (eval_dir / "report.html").is_file() and "report.html" in out
 

@@ -9,10 +9,12 @@ with no usable values (e.g. trace metrics on codex runs) render as ``n/a``.
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from evals.harness import metrics as metrics_mod
 from evals.harness.history import load_summary, read_runs
 from evals.harness.models import RUN_STATUSES, RunResult
 from evals.harness.stats import aggregate_runs, intervals_overlap
@@ -386,7 +388,7 @@ def build_failures(results_dir: Path, runs: list[RunResult],
 def _drilldown(failures: list[dict[str, Any]]) -> list[str]:
     lines: list[str] = []
     for f in failures:
-        lines += [f"### {f['suite']} / {f['fixture']} / {f['config']} / rep {f['rep']}", ""]
+        lines += [f"#### {f['suite']} / {f['fixture']} / {f['config']} / rep {f['rep']}", ""]
         lines.append(f"- **Status**: {f['status']}")
         lines.append(f"- **Failed metrics**: {', '.join(f['failed'])}")
         lines.append(f"- **Artifact path**: {f['artifact_path'] or NA}")
@@ -412,6 +414,415 @@ def _drilldown(failures: list[dict[str, Any]]) -> list[str]:
     return lines or ["_No failing runs._"]
 
 
+# --------------------------------------------------------------------------
+# Plain-language view: answer, scoreboard, fixtures x configurations matrix
+# --------------------------------------------------------------------------
+
+CONFIDENCE_CLEAR = "Clear difference"
+CONFIDENCE_POSSIBLE = "Possible difference - run more repetitions to confirm"
+CONFIDENCE_NONE = "No meaningful difference"
+CONFIDENCE_FEW = "Too few runs to tell"
+MIN_RUNS = 5  # fewer runs than this per configuration: too few to tell
+POSSIBLE_GAP = 0.20  # point estimates this far apart (20 points) count as a possible difference
+MAX_TOOL_CALLS_PANEL = 15
+MAX_DIFF_LINES = 200
+
+
+def _fmt_money(x: float) -> str:
+    return f"${x:.2f}" if abs(x) >= 0.1 or x == 0 else f"${x:.3f}"
+
+
+def _fmt_plain(metric: str, agg: dict[str, Any] | None) -> str:
+    """Value text of an aggregate: ``5 of 8`` for booleans, money/number otherwise."""
+    if not _usable_agg(agg):
+        return NA
+    assert agg is not None
+    if agg.get("kind") == "bool":
+        return f"{agg['successes']} of {agg['n']}"
+    kind = metrics_mod.info(metric).kind
+    return _fmt_money(agg["mean"]) if kind == "money" else _num(agg["mean"])
+
+
+def _usable_agg(agg: dict[str, Any] | None) -> bool:
+    return bool(agg and agg.get("n") and (agg.get("kind") == "bool" or agg.get("mean") is not None))
+
+
+def _tone(metric: str, a: dict[str, Any] | None, b: dict[str, Any] | None) -> str:
+    """``better`` / ``worse`` / ``neutral`` for b relative to a using the registry direction."""
+    va, vb = _value(a), _value(b)
+    direction = metrics_mod.direction(metric)
+    if va is None or vb is None or va == vb or direction == metrics_mod.NEUTRAL:
+        return "neutral"
+    up = vb > va
+    if direction == metrics_mod.LOWER_BETTER:
+        up = not up
+    return "better" if up else "worse"
+
+
+def confidence_phrase(cfg_agg: dict[str, dict[str, Any]], base_agg: dict[str, dict[str, Any]],
+                      metrics: list[str], n_cfg: int, n_base: int) -> str:
+    """Plain confidence phrase from Wilson intervals over the boolean headline metrics."""
+    if min(n_cfg, n_base) < MIN_RUNS:
+        return CONFIDENCE_FEW
+    possible = False
+    for m in metrics:
+        a, b = base_agg.get(m), cfg_agg.get(m)
+        if not (_usable_agg(a) and _usable_agg(b)) or a["kind"] != "bool" or b["kind"] != "bool":  # type: ignore[index]
+            continue
+        assert a is not None and b is not None
+        if not intervals_overlap(tuple(a["interval"]), tuple(b["interval"])):
+            return CONFIDENCE_CLEAR
+        if abs(a["rate"] - b["rate"]) >= POSSIBLE_GAP:
+            possible = True
+    return CONFIDENCE_POSSIBLE if possible else CONFIDENCE_NONE
+
+
+def _change_text(a: float | None, b: float | None) -> str:
+    if not a or b is None:
+        return ""
+    return f" ({(b - a) / a * 100:+.0f}%)"
+
+
+def _sentence(config: str, metrics: list[str], cfg_agg: dict[str, dict[str, Any]],
+              base_agg: dict[str, dict[str, Any]] | None, noun: str) -> str:
+    """One plain sentence for a configuration, optionally comparing to the baseline."""
+    bools: list[str] = []
+    others: list[str] = []
+    first = True
+    for m in metrics:
+        a = cfg_agg.get(m)
+        if not _usable_agg(a):
+            continue
+        assert a is not None
+        b = base_agg.get(m) if base_agg is not None else None
+        if a["kind"] == "bool":
+            text = f"{metrics_mod.phrase(m)} in {a['successes']} of {a['n']}"
+            if first:
+                text += f" {noun}"
+            if base_agg is not None and _usable_agg(b):
+                assert b is not None
+                text += f" (baseline {b['successes']} of {b['n']})" if b["kind"] == "bool" else ""
+            bools.append(text)
+            first = False
+        else:
+            lab = metrics_mod.label(m)
+            val = _fmt_plain(m, a)
+            if base_agg is not None and _usable_agg(b):
+                assert b is not None
+                others.append(f"{lab} {val} vs {_fmt_plain(m, b)}{_change_text(_value(b), _value(a))}.")
+            else:
+                others.append(f"{lab} {val}.")
+    parts = []
+    if bools:
+        joined = bools[0] if len(bools) == 1 else ", ".join(bools[:-1]) + " and " + bools[-1]
+        parts.append(f"agents {joined}.")
+    parts += others
+    return f"{config}: " + " ".join(parts) if parts else f"{config}: no usable results."
+
+
+def build_answer(suite: str, headline: list[str], agg: dict[tuple[str, ...], dict[str, dict[str, Any]]],
+                 configs: list[str], baseline: str | None, runs_per_config: dict[str, int]) -> list[dict[str, str]]:
+    """One ``{config, text, confidence}`` entry per non-baseline configuration, or one per configuration
+    when there is only one."""
+    out: list[dict[str, str]] = []
+    base_agg = agg.get((suite, baseline), {}) if baseline else {}
+    if len(configs) <= 1:
+        for c in configs:
+            out.append({"config": c, "confidence": "",
+                        "text": _sentence(c, headline, agg.get((suite, c), {}), None, "runs")})
+        return out
+    for c in configs:
+        if c == baseline:
+            continue
+        cfg_agg = agg.get((suite, c), {})
+        conf = confidence_phrase(cfg_agg, base_agg, headline, runs_per_config.get(c, 0),
+                                 runs_per_config.get(baseline or "", 0))
+        out.append({"config": c, "confidence": conf,
+                    "text": _sentence(c, headline, cfg_agg, base_agg, "runs")})
+    return out
+
+
+def _scoreboard(suite: str, headline: list[str], agg: dict[tuple[str, ...], dict[str, dict[str, Any]]],
+                configs: list[str], baseline: str | None, runs_per_config: dict[str, int]) -> list[dict[str, Any]]:
+    rows = []
+    for c in configs:
+        cells = {}
+        for m in headline:
+            a = agg.get((suite, c), {}).get(m)
+            cell: dict[str, Any] = {"agg": a, "text": _fmt_plain(m, a), "pct": None, "arrow": "", "tone": "neutral"}
+            if _usable_agg(a) and a is not None and a["kind"] == "bool":
+                cell["pct"] = f"{a['rate'] * 100:.0f}%"
+            if baseline and c != baseline:
+                b = agg.get((suite, baseline), {}).get(m)
+                va, vb = _value(b), _value(a)
+                if va is not None and vb is not None and va != vb and metrics_mod.direction(m) != metrics_mod.NEUTRAL:
+                    cell["arrow"] = "▲" if vb > va else "▼"
+                    cell["tone"] = _tone(m, b, a)
+            cells[m] = cell
+        rows.append({"config": c, "is_baseline": c == baseline, "cells": cells,
+                     "low_n": runs_per_config.get(c, 0) < MIN_RUNS, "runs": runs_per_config.get(c, 0)})
+    return rows
+
+
+def _fixture_map(suite: str, sdir: Path | None) -> dict[str, Any]:
+    try:
+        from evals.harness.fixtures import load_suite
+
+        return {f.name: f for f in load_suite(suite, sdir)}
+    except Exception:  # noqa: BLE001 - reports must render without fixture sources
+        return {}
+
+
+def _bool_count(runs: list[RunResult], metric: str) -> tuple[int, int] | None:
+    vals = [r.metrics.get(metric) for r in runs if isinstance(r.metrics.get(metric), bool)]
+    return (sum(1 for v in vals if v), len(vals)) if vals else None
+
+
+def _cost_mean(runs: list[RunResult]) -> float | None:
+    vals = [float(r.metrics[COST]) for r in runs
+            if isinstance(r.metrics.get(COST), (int, float)) and not isinstance(r.metrics.get(COST), bool)]
+    return sum(vals) / len(vals) if vals else None
+
+
+def build_matrix(suite_runs: list[RunResult], all_runs: list[RunResult], configs: list[str],
+                 fixtures: dict[str, Any]) -> list[dict[str, Any]]:
+    """One row per fixture with one cell per configuration (one result square per repetition)."""
+    from evals.harness import fixtures as fx_mod
+
+    rows = []
+    for name in sorted({r.fixture for r in all_runs}):
+        fx = fixtures.get(name)
+        fx_runs = [r for r in all_runs if r.fixture == name]
+        primary = fx.primary if fx is not None else None
+        observed: set[str] = set()
+        for r in fx_runs:
+            observed.update(k for k, v in r.metrics.items() if isinstance(v, bool))
+        pmetric = fx_mod.primary_metric(observed, primary)
+        cells: dict[str, dict[str, Any]] = {}
+        rates: set[float] = set()
+        for c in configs:
+            cell_runs = sorted((r for r in fx_runs if r.config_name == c), key=lambda r: r.rep)
+            scored = [r for r in cell_runs if r.status != "harness_error"]
+            reps = []
+            for r in cell_runs:
+                ok = None if r.status == "harness_error" else fx_mod.primary_outcome(r.metrics, primary)
+                reps.append({"rep": r.rep, "ok": ok, "status": r.status})
+            known = [x["ok"] for x in reps if x["ok"] is not None]
+            if known:
+                rates.add(round(sum(1 for k in known if k) / len(known), 6))
+            cells[c] = {
+                "reps": reps,
+                "passed": sum(1 for k in known if k), "measured": len(known),
+                "looked": _bool_count(scored, "memory.searched"),
+                "found": _bool_count(scored, "memory.found_planted"),
+                "cost": _cost_mean(scored),
+            }
+        planted = fx_mod.planted_fact(fx) if fx is not None else None
+        rows.append({
+            "name": name,
+            "title": fx_mod.fixture_title(fx) if fx is not None else name,
+            "description": fx.description if fx is not None else "",
+            "planted": planted,
+            "control": bool(fx is not None and fx_mod.is_control(fx)),
+            "primary_metric": pmetric,
+            "primary_label": "No false alarm" if pmetric == "review.false_alarm" else metrics_mod.label(pmetric),
+            "cells": cells,
+            "differs": len(rates) > 1,
+            "has_failure": any(x["ok"] is False for cell in cells.values() for x in cell["reps"]),
+        })
+    return rows
+
+
+def _run_summary_dir(info: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    raw = info.get("configurations")
+    out: dict[str, dict[str, Any]] = {}
+    for item in raw if isinstance(raw, list) else []:
+        if isinstance(item, dict) and isinstance(item.get("name"), str):
+            out[item["name"]] = item
+    return out
+
+
+def _models_text(models: Any) -> str:
+    if isinstance(models, dict):
+        vals = sorted({str(v) for v in models.values() if v})
+        return ", ".join(vals)
+    if isinstance(models, list):
+        return ", ".join(str(m) for m in models)
+    return str(models or "")
+
+
+def _date_text(info: dict[str, Any], eval_id: str) -> str:
+    started = info.get("started_at")
+    if isinstance(started, str) and len(started) >= 10:
+        return started[:10]
+    m = re.match(r"E-(\d{4})(\d{2})(\d{2})", eval_id or "")
+    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else ""
+
+
+def build_views(runs: list[RunResult], info: dict[str, Any], configs: list[str], baseline: str | None,
+                sdir: Path | None) -> list[dict[str, Any]]:
+    """Per-suite plain-language views: title, question, answer, scoreboard and matrix."""
+    from evals.harness.fixtures import load_suite_descriptor
+
+    details = _run_summary_dir(info)
+    eval_id = runs[0].eval_id if runs else str(info.get("eval_id", ""))
+    date = _date_text(info, eval_id)
+    views = []
+    for suite in sorted({r.suite for r in runs}):
+        desc = load_suite_descriptor(suite, sdir)
+        all_runs = [r for r in runs if r.suite == suite]
+        scored = [r for r in all_runs if r.status != "harness_error"]
+        suite_configs = [c for c in configs if any(r.config_name == c for r in all_runs)]
+        agg = aggregate_runs(scored)
+        observed = {m for r in scored for m in r.metrics}
+        headline = [m for m in desc.headline_metrics
+                    if any(_usable_agg(agg.get((suite, c), {}).get(m)) for c in suite_configs)]
+        if not headline:
+            headline = [m for m in (BEAD_DONE, COST, TURNS) if m in observed]
+        per_config = {c: sum(1 for r in scored if r.config_name == c) for c in suite_configs}
+        cfg_views = []
+        for c in suite_configs:
+            d = details.get(c, {})
+            fps = sorted({r.config_fingerprint for r in all_runs if r.config_name == c and r.config_fingerprint})
+            models = d.get("models") or sorted({m for r in all_runs if r.config_name == c for m in r.models.values()})
+            cfg_views.append({
+                "name": c, "is_baseline": c == baseline,
+                "description": str(d.get("description") or ""),
+                "models": _models_text(models),
+                "guardrail_diff": str(d.get("guardrail_diff") or ""),
+                "fingerprints": fps,
+            })
+        fixtures = _fixture_map(suite, sdir)
+        views.append({
+            "suite": suite, "title": desc.title, "question": desc.question, "date": date,
+            "headline": headline, "configs": cfg_views, "baseline": baseline,
+            "answer": build_answer(suite, headline, agg, suite_configs, baseline, per_config),
+            "scoreboard": _scoreboard(suite, headline, agg, suite_configs, baseline, per_config),
+            "matrix": build_matrix(scored, all_runs, suite_configs, fixtures),
+            "fixtures": fixtures,
+            "runs": all_runs,
+        })
+    return views
+
+
+def _read_text(path: Path, limit: int | None = None) -> str | None:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return text if limit is None else text[:limit]
+
+
+def build_run_detail(results_dir: Path, run: RunResult, fixture: Any) -> dict[str, Any]:
+    """Everything the expanded panel shows for one run (agent report, lookups, tool calls, checks, diff, prompt)."""
+    from evals.harness import fixtures as fx_mod
+
+    run_dir = _run_dir(results_dir, run)
+    have_dir = run_dir is not None and run_dir.is_dir()
+    events = _read_events(run_dir)
+    needles: list[str] = []
+    planted = (fixture.planted if fixture is not None else {}) or {}
+    for key in ("memory_markers", "doc_ids"):
+        v = planted.get(key) or []
+        needles += [str(x).lower() for x in ([v] if isinstance(v, str) else v) if str(x)]
+    lookups = [{"query": _excerpt(c, 400), "excerpt": _excerpt(res),
+                "planted": bool(needles) and any(n in f"{c} {res}".lower() for n in needles)}
+               for c, res in _search_commands(events)]
+    handoffs = []
+    if have_dir and (run_dir / "beads").is_dir():  # type: ignore[operator]
+        for path in sorted((run_dir / "beads").glob("*.json")):  # type: ignore[operator]
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            hs = data.get("handoff_summary") if isinstance(data, dict) else None
+            hs = hs if isinstance(hs, dict) else {}
+            handoffs.append({"bead_id": path.stem, "status": str((data or {}).get("status") or ""),
+                             "completed": str(hs.get("completed") or ""),
+                             "verdict": str(hs.get("verdict") or ""),
+                             "block_reason": str(hs.get("block_reason") or "")})
+    scorers = list(fixture.scorers) if fixture is not None else None
+    checks = []
+    for m in _key_metrics(scorers, set(run.metrics)):
+        v = run.metrics.get(m)
+        checks.append({"metric": m, "label": metrics_mod.label(m), "value": v,
+                       "ok": (not v if m == "review.false_alarm" else v) if isinstance(v, bool) else None})
+    diff_lines: list[str] = []
+    diff_total = 0
+    diff_path = None
+    if have_dir and (run_dir / "final.diff").is_file():  # type: ignore[operator]
+        diff_path = run_dir / "final.diff"  # type: ignore[operator]
+        text = _read_text(diff_path) or ""
+        all_lines = text.splitlines()
+        diff_total = len(all_lines)
+        diff_lines = all_lines[:MAX_DIFF_LINES]
+    prompts = []
+    if have_dir and (run_dir / "prompts").is_dir():  # type: ignore[operator]
+        names = sorted({p.name.split(".", 1)[0] for p in (run_dir / "prompts").iterdir()})  # type: ignore[operator]
+        for bead_id in names:
+            prompts.append({"bead_id": bead_id,
+                            "prompt": _read_text(run_dir / "prompts" / f"{bead_id}.prompt.txt"),  # type: ignore[operator]
+                            "claude_md": _read_text(run_dir / "prompts" / f"{bead_id}.CLAUDE.md")})  # type: ignore[operator]
+    primary = fixture.primary if fixture is not None else None
+    return {
+        "rep": run.rep, "status": run.status, "error": run.error, "run_dir": run_dir if have_dir else None,
+        "ok": None if run.status == "harness_error" else fx_mod.primary_outcome(run.metrics, primary),
+        "codex": run.runner == "codex", "has_events": bool(events),
+        "handoffs": handoffs, "lookups": lookups,
+        "tool_calls": [(str(ev.get("tool", "?")), _excerpt(_call_target(ev))) for ev in events[:MAX_TOOL_CALLS_PANEL]],
+        "tool_call_total": len(events),
+        "checks": checks, "hidden": [(n, t[:MAX_OUTPUT]) for n, t in _hidden_output(run_dir)],
+        "diff_lines": diff_lines, "diff_total": diff_total, "diff_path": diff_path,
+        "prompts": prompts,
+    }
+
+
+def _matrix_md(view: dict[str, Any]) -> list[str]:
+    names = [c["name"] for c in view["configs"]]
+    rows = []
+    for row in view["matrix"]:
+        out: list[Any] = [row["title"] + (" (control)" if row["control"] else "")]
+        for c in names:
+            cell = row["cells"][c]
+            if not cell["reps"]:
+                out.append(NA)
+                continue
+            parts = [f"{cell['passed']}/{cell['measured']} correct" if cell["measured"] else NA]
+            if cell["looked"]:
+                parts.append(f"looked up {cell['looked'][0]}/{cell['looked'][1]}")
+            if cell["found"]:
+                parts.append(f"found fact {cell['found'][0]}/{cell['found'][1]}")
+            out.append(", ".join(parts))
+        rows.append(out)
+    return _table(["Task"] + names, rows) if rows else ["_No runs._"]
+
+
+def _view_md(view: dict[str, Any], level: str) -> list[str]:
+    from evals.harness.metrics import label
+
+    lines = [f"{level} {view['title']}" + (f" - {view['date']}" if view["date"] else ""), "",
+             f"**{view['question']}**", "", f"{level}# The answer", ""]
+    for a in view["answer"]:
+        lines.append(f"- {a['text']}" + (f" **{a['confidence']}.**" if a["confidence"] else ""))
+    if not view["answer"]:
+        lines.append("_No runs._")
+    lines += ["", f"{level}# Scoreboard", ""]
+    head = ["Configuration"] + [label(m) for m in view["headline"]]
+    rows = []
+    for row in view["scoreboard"]:
+        out: list[Any] = [row["config"] + (" (baseline)" if row["is_baseline"] and row["config"] != BASELINE_NAME else "")]
+        for m in view["headline"]:
+            cell = row["cells"][m]
+            text = cell["text"] + (f" ({cell['pct']})" if cell["pct"] else "")
+            out.append(text + (f" {cell['arrow']}" if cell["arrow"] else ""))
+        rows.append(out)
+    lines += _table(head, rows) if rows else ["_No runs._"]
+    lines += ["", f"{level}# Results by task", "", "Each cell: repetitions with the correct result"
+              " (primary outcome per task), then lookups where they apply.", ""]
+    lines += _matrix_md(view)
+    return lines
+
+
 def build_report_data(results_dir: Path | str, suites_dir: Path | str | None = None) -> dict[str, Any]:
     """All numbers of a report as plain data; both renderers format from this."""
     results_dir = Path(results_dir)
@@ -434,22 +845,34 @@ def build_report_data(results_dir: Path | str, suites_dir: Path | str | None = N
         "suites": suites,
         "failures": failures,
         "errors": [r for r in runs if r.status == "harness_error"],
+        "views": build_views(runs, info, configs, baseline, sdir),
+        "info": info,
     }
 
 
 def render_report(results_dir: Path | str, suites_dir: Path | str | None = None) -> str:
-    """Render the Markdown report for a results directory."""
+    """Render the Markdown report: question, answer, scoreboard, per-task matrix, technical details last."""
     data = build_report_data(results_dir, suites_dir)
-    lines = _header(data["header"], data["baseline"])
+    views = data["views"]
+    h = data["header"]
+    lines: list[str] = []
+    if len(views) == 1:
+        lines += _view_md(views[0], "#")
+    else:
+        lines += [f"# Eval report {h['eval_id']}"]
+        for v in views:
+            lines += [""] + _view_md(v, "##")
+    lines += ["", "## Technical details", ""]
+    lines += _header(h, data["baseline"])
     for sd in data["suites"]:
         suite = sd["suite"]
-        lines += ["", f"## Suite: {suite}", "", "Rates exclude harness_error runs.", ""]
+        lines += ["", f"### Raw metrics: {suite}", "", "Rates exclude harness_error runs.", ""]
         lines += _headline_md(sd)
-        lines += ["", f"### Per-fixture breakdown ({suite})", ""]
+        lines += ["", f"#### Per-fixture breakdown ({suite})", ""]
         lines += _breakdown_md(sd)
-    lines += ["", "## Failure drill-down", ""]
+    lines += ["", "### Failure drill-down", ""]
     lines += _drilldown(data["failures"])
-    lines += ["", "## Harness errors", ""]
+    lines += ["", "### Harness errors", ""]
     errors = data["errors"]
     if errors:
         lines += _table(

@@ -57,6 +57,8 @@ class Fixture:
     planted: dict[str, Any] = field(default_factory=dict)
     scorers: list[str] = field(default_factory=list)
     path: Path | None = None  # fixture directory
+    kind: str = ""  # "control" for fixtures with no planted fact
+    primary: str | None = None  # boolean metric that defines the fixture's primary outcome
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

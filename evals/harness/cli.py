@@ -58,6 +58,8 @@ def build_report_parser() -> argparse.ArgumentParser:
     p.add_argument("--format", choices=["md", "html", "both"], default="both",
                    help="report files to write into the results directory (default: both)")
     p.add_argument("--open", action="store_true", dest="open_report", help="open report.html afterwards")
+    p.add_argument("--sample", metavar="OUT_DIR",
+                   help="write a realistic synthetic results directory to OUT_DIR, then render its report there")
     p.add_argument("--html-out", metavar="FILE", help="with --compare: also write an HTML comparison page to FILE")
     return p
 
@@ -191,6 +193,7 @@ def run_main(argv: list[str] | None = None) -> int:
             "reps": args.reps,
             "runs": len(cells),
         },
+        "configurations": [configs_mod.describe(c) for c in cfgs],
         "parallel": args.parallel,
         "started_at": _now(),
         "finished_at": None,
@@ -261,9 +264,14 @@ def report_main(argv: list[str] | None = None) -> int:
                 if args.open_report:
                     _open_in_browser(out)
             return 0
-        if not args.results_dir:
-            parser.error("results_dir is required unless --compare is given")
-        results_dir = Path(args.results_dir)
+        if args.sample:
+            from evals.harness.sample_results import write_sample_results
+
+            results_dir = write_sample_results(Path(args.sample))
+        elif not args.results_dir:
+            parser.error("results_dir is required unless --compare or --sample is given")
+        else:
+            results_dir = Path(args.results_dir)
         written: list[Path] = []
         text = reporting.render_report(results_dir)
         page = html_report.render_report_html(results_dir) if args.format in ("html", "both") else None
