@@ -1,0 +1,5 @@
+name: accountability
+description: Baseline guardrails plus a rule that the handoff summary lists the context queries run and what was used, or states nothing relevant was found
+runner: claude
+templates_overlay: variants/accountability
+config_overrides: {}
