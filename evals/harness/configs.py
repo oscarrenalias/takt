@@ -188,8 +188,28 @@ def _hash_tree(h: Any, label: str, root: Path) -> None:
             h.update(p.read_bytes() + b"\0")
 
 
-def fingerprint(config: Configuration, repo_root: Path | None = None) -> str:
-    """First 12 hex chars of SHA-256 over the resolved configuration."""
+TARGET_DESCRIPTOR_KEYS: tuple[str, ...] = ("language", "test_command", "build_check_command")
+
+
+def load_target_descriptor(target: str | None) -> dict[str, str]:
+    """Optional ``evals/targets/<target>/target.yaml`` as ``{language, test_command, build_check_command}``.
+
+    Missing file, unreadable YAML or non-string values yield no entry for the key.
+    """
+    if not target:
+        return {}
+    path = REPO_ROOT / "evals" / "targets" / target / "target.yaml"
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: str(data[k]) for k in TARGET_DESCRIPTOR_KEYS if isinstance(data.get(k), str) and data[k].strip()}
+
+
+def fingerprint(config: Configuration, repo_root: Path | None = None, target: str | None = None) -> str:
+    """First 12 hex chars of SHA-256 over the resolved configuration (and target descriptor)."""
     root = repo_root or REPO_ROOT
     h = hashlib.sha256()
     h.update(b"[guardrails]")
@@ -202,6 +222,9 @@ def fingerprint(config: Configuration, repo_root: Path | None = None) -> str:
         "models": resolve_models(config, root),
         "config_overrides": config.config_overrides,
     }
+    descriptor = load_target_descriptor(target)
+    if descriptor:
+        payload["target"] = descriptor
     h.update(json.dumps(payload, sort_keys=True, default=str).encode())
     return h.hexdigest()[:12]
 

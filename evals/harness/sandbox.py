@@ -20,7 +20,7 @@ from agent_takt.documents import index as doc_index
 from agent_takt.paths import main_checkout_root
 
 from . import takt_adapter
-from .configs import REPO_ROOT, build_effective_templates
+from .configs import REPO_ROOT, build_effective_templates, load_target_descriptor
 from .fixtures import SUITES_DIR, TARGETS_DIR, feature_root_alias
 from .models import Configuration, Fixture, RunSpec
 
@@ -113,6 +113,7 @@ def generate_config(
     templates_dir: Path,
     memory_cache_dir: Path | str | None = None,
     repo_root: Path | None = None,
+    target: str | None = None,
 ) -> dict[str, Any]:
     """Build the sandbox ``.takt/config.yaml`` content as a dict.
 
@@ -151,6 +152,13 @@ def generate_config(
         },
         runner: backend,
     }
+    descriptor = load_target_descriptor(target)
+    common = config["common"]
+    if descriptor.get("test_command"):
+        common["test_command"] = descriptor["test_command"]
+    for key in ("language", "build_check_command"):
+        if descriptor.get(key):
+            common[key] = descriptor[key]
     _deep_merge(config, configuration.config_overrides or {})
     return config
 
@@ -161,11 +169,12 @@ def write_config(
     templates_dir: Path,
     memory_cache_dir: Path | str | None = None,
     repo_root: Path | None = None,
+    target: str | None = None,
 ) -> Path:
     """Write ``<sandbox_root>/.takt/config.yaml`` and return its path."""
     path = Path(sandbox_root) / ".takt" / "config.yaml"
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = generate_config(configuration, templates_dir, memory_cache_dir, repo_root)
+    data = generate_config(configuration, templates_dir, memory_cache_dir, repo_root, target)
     path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     return path
 
@@ -319,7 +328,7 @@ def build(
             configuration, root / ".takt" / "eval-templates", repo
         )
         sandbox.memory_cache_dir = operator_memory_cache_dir(repo)
-        write_config(root, configuration, sandbox.templates_dir, sandbox.memory_cache_dir, repo)
+        write_config(root, configuration, sandbox.templates_dir, sandbox.memory_cache_dir, repo, fixture.target)
         sandbox.memory_db = root / ".takt" / "memory" / "memory.db"
         sandbox.env = scrubbed_env(os.environ, sandbox.memory_db, repo)
 
