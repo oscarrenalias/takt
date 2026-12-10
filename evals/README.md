@@ -92,14 +92,28 @@ The report core, `harness/reporting.py` and `harness/html_report.py` know no sui
 
 ## Recording and comparing history
 
-`results/` is gitignored; `evals/history/` is the checked-in record. Pass `--record` to `run.py` to write one summary JSON per suite and configuration to `evals/history/`, named `<date>-<suite>-<config>-<model>-<suffix>.json`. A summary holds the takt commit, configuration fingerprint, models, runner, reps, status counts and aggregated metrics (overall and per fixture) with no traces or diffs. `harness_error` runs are excluded from the aggregates.
+`results/` is gitignored; `evals/history/` is the checked-in record. Pass `--record` to `run.py` to write one summary JSON per suite and configuration to `evals/history/`, named `<date>-<suite>-<config>-<model>-<suffix>.json`. A summary (format `version` 2) holds the takt commit, configuration fingerprint, description and guardrail diff, models, runner, suite title and question, reps, status counts and aggregated metrics (overall and per fixture), with no traces or run diffs. `harness_error` runs are excluded from the aggregates, and metrics a suite's `control.excluded_metrics` lists are aggregated over non-control fixtures only, so a summary shows the same numbers as the run report. Version 1 summaries (without the descriptive fields) still load and compare; the missing items show as "not recorded".
 
-Compare two recorded summaries (for example before and after a guardrail change):
+### Comparing runs
+
+Compare two recorded summaries (for example before and after a guardrail change or a model upgrade):
 
 ```bash
 uv run python evals/report.py --compare evals/history/<a>.json evals/history/<b>.json
-uv run python evals/report.py --compare <a>.json <b>.json --html-out compare.html   # also write an HTML page
+uv run python evals/report.py --compare <a>.json <b>.json --html-out cmp.html --open
 ```
+
+The command prints a Markdown comparison and also writes `compare.html` next to B (or to `--html-out FILE`); `--open` opens the page. Both outputs are built from the same data and read top to bottom:
+
+1. **Title and question**: `<suite title>: <A label> vs <B label>`, where a label is `<configuration> · <date> · <model(s)> · commit <short sha>`, followed by the suite's question.
+2. **Warnings** in plain words: different suites, different fixture sets (which tasks were added or removed), identical guardrail fingerprints ("nothing changed between these runs") and fewer than 5 runs per task.
+3. **What changed**: which of configuration, guardrails, model, runner and takt commit differ, for example "Guardrails changed; model, runner unchanged; takt commit 8eb4983 -> 1cbb00c", with each side's guardrail diff (versus the checked-in templates) in a collapsible block.
+4. **The answer**: one sentence per headline metric of the suite, for example "Got the correct result in 24 of 24 runs (was 16 of 25) — clear difference." The confidence phrase is the same one the run report uses (clear difference / possible difference / no meaningful difference / too few runs to tell).
+5. **Headline results**: the suite's headline metrics with their labels, "x of n (p%)" for yes/no metrics, and a B-vs-A arrow (▲/▼ only past 10 points or 10%, otherwise ≈; green is better). Then a collapsible **All metrics** table with the remaining metrics, still labelled.
+6. **Results by task**: one row per fixture with its main result for A and B; rows whose pass rates differ by at least a third of the runs are highlighted.
+7. **Technical details**: raw metric names, intervals and the summary header fields. Raw names appear nowhere else.
+
+The headline metrics, labels, wording and explanations all come from the suite's `suite.yaml` and the scorer-declared metric registry, so the comparison needs no suite-specific code.
 
 ## Extending
 

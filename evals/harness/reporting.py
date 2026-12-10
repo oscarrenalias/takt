@@ -1058,52 +1058,299 @@ def _summary(x: Path | str | dict[str, Any]) -> dict[str, Any]:
     return x if isinstance(x, dict) else load_summary(x)
 
 
-def _label(s: dict[str, Any]) -> str:
-    cfg = s.get("configuration") or {}
-    return f"{cfg.get('name', '?')} ({s.get('eval_id', '?')})"
+NOT_RECORDED = "not recorded"
+
+
+def _cfg(s: dict[str, Any]) -> dict[str, Any]:
+    cfg = s.get("configuration")
+    return cfg if isinstance(cfg, dict) else {}
+
+
+def _short_sha(sha: Any) -> str:
+    text = str(sha or "")
+    return NA if text in ("", NA) else text[:7]
+
+
+def _summary_date(s: dict[str, Any]) -> str:
+    d = s.get("date")
+    if isinstance(d, str) and len(d) >= 10:
+        return d[:10]
+    return _date_text({}, str(s.get("eval_id") or ""))
+
+
+def compare_label(s: dict[str, Any]) -> str:
+    """``<configuration> · <date> · <model(s)> · commit <short sha>``; parts a summary lacks are left out."""
+    commit = _short_sha(s.get("takt_commit"))
+    parts = [str(_cfg(s).get("name") or "?"), _summary_date(s), _models_text(s.get("models")),
+             f"commit {commit}" if commit != NA else ""]
+    return " · ".join(p for p in parts if p)
+
+
+def _what_changed(sa: dict[str, Any], sb: dict[str, Any]) -> dict[str, Any]:
+    """Which of configuration, guardrails, models, runner and takt commit differ, in one plain sentence."""
+    ca, cb = _cfg(sa), _cfg(sb)
+    fields = [  # (key, noun when unchanged, changed text, a, b)
+        ("configuration", "configuration", "Configuration changed ({a} -> {b})", ca.get("name"), cb.get("name")),
+        ("guardrails", "guardrails", "Guardrails changed", ca.get("fingerprint"), cb.get("fingerprint")),
+        ("models", "model", "Model changed ({a} -> {b})", _models_text(sa.get("models")) or None,
+         _models_text(sb.get("models")) or None),
+        ("runner", "runner", "Runner changed ({a} -> {b})", sa.get("runner"), sb.get("runner")),
+        ("commit", "takt commit", "takt commit {a} -> {b}", _short_sha(sa.get("takt_commit")),
+         _short_sha(sb.get("takt_commit"))),
+    ]
+    items: list[dict[str, Any]] = []
+    for key, noun, text, a, b in fields:
+        a, b = (None if v in (None, "", NA) else str(v) for v in (a, b))
+        state = "unknown" if a is None or b is None else ("same" if a == b else "changed")
+        items.append({"key": key, "noun": noun, "state": state, "a": a, "b": b,
+                      "text": text.format(a=a, b=b) if state == "changed" else ""})
+    body = [i for i in items if i["key"] != "commit"]
+    commit = next(i for i in items if i["key"] == "commit")
+    parts = [i["text"] for i in body if i["state"] == "changed"]
+    same = [i["noun"] for i in body if i["state"] == "same"]
+    if same:
+        parts.append(", ".join(same) + " unchanged")
+    unknown = [i["noun"] for i in items if i["state"] == "unknown"]
+    if unknown:
+        parts.append(", ".join(unknown) + f" {NOT_RECORDED}")
+    if commit["state"] == "changed":
+        parts.append(commit["text"])
+    elif commit["state"] == "same":
+        parts.append("takt commit unchanged")
+    sentence = "; ".join(parts)
+    return {"sentence": sentence[:1].upper() + sentence[1:], "items": items}
+
+
+def _compare_warnings(sa: dict[str, Any], sb: dict[str, Any], changed: dict[str, Any]) -> list[str]:
+    warnings: list[str] = []
+    if sa.get("suite") != sb.get("suite"):
+        warnings.append(f"These runs are from different suites ({sa.get('suite')} and {sb.get('suite')}), "
+                        "so the numbers measure different things and are not directly comparable.")
+    fa, fb = set(sa.get("fixtures") or []), set(sb.get("fixtures") or [])
+    if fa != fb:
+        only_a, only_b = sorted(fa - fb), sorted(fb - fa)
+        detail = "; ".join(x for x in (f"only in A: {', '.join(only_a)}" if only_a else "",
+                                       f"only in B: {', '.join(only_b)}" if only_b else "") if x)
+        warnings.append(f"The two runs used different tasks ({detail}), so overall numbers are not like for like. "
+                        "Use the per-task results to compare the tasks both runs share.")
+    guard = next(i for i in changed["items"] if i["key"] == "guardrails")
+    if guard["state"] == "same":
+        warnings.append(f"Nothing changed between these runs: both used identical guardrails ({guard['a']}). "
+                        "Any difference you see is run-to-run variation.")
+    reps = [r for r in (sa.get("reps"), sb.get("reps")) if isinstance(r, int) and not isinstance(r, bool)]
+    if reps and min(reps) < MIN_RUNS:
+        warnings.append(f"Fewer than {MIN_RUNS} runs per task (A: {sa.get('reps', NOT_RECORDED)}, "
+                        f"B: {sb.get('reps', NOT_RECORDED)}), so differences may just be chance.")
+    return warnings
+
+
+def _compare_descriptor(suite: Any) -> Any:
+    from evals.harness.fixtures import default_suite_descriptor, load_suite_descriptor
+
+    try:
+        return load_suite_descriptor(str(suite))
+    except Exception:  # noqa: BLE001 - a comparison must render without suite sources
+        return default_suite_descriptor(str(suite))
+
+
+def _count_text(agg: dict[str, Any] | None) -> str:
+    if not _usable_agg(agg) or agg is None or agg.get("kind") != "bool":
+        return NA
+    return f"{agg['successes']} of {agg['n']} ({agg['rate'] * 100:.0f}%)"
+
+
+def _compare_cell(metric: str, agg: dict[str, Any] | None) -> str:
+    if not _usable_agg(agg):
+        return NA
+    assert agg is not None
+    return _count_text(agg) if agg.get("kind") == "bool" else _fmt_plain(metric, agg)
+
+
+def _compare_row(metric: str, a: dict[str, Any] | None, b: dict[str, Any] | None) -> dict[str, Any]:
+    arrow, tone = _arrow(metric, a, b)
+    if not arrow:
+        verdict = ""
+    elif arrow == APPROX:
+        verdict = "no meaningful change"
+    else:
+        verdict = {"better": "better", "worse": "worse"}.get(tone, "")
+    return {"metric": metric, "label": metrics_mod.label(metric), "explanation": metrics_mod.explanation(metric),
+            "a": _compare_cell(metric, a), "b": _compare_cell(metric, b), "arrow": arrow, "tone": tone,
+            "verdict": verdict, "a_agg": a, "b_agg": b}
+
+
+def _numeric_confidence(a: dict[str, Any], b: dict[str, Any]) -> str:
+    va, vb = _value(a), _value(b)
+    if min(a["n"], b["n"]) < MIN_RUNS:
+        return CONFIDENCE_FEW.lower()
+    assert va is not None and vb is not None
+    if va == vb or (va and abs(vb - va) < REL_ARROW_MIN * abs(va) - EPS):
+        return CONFIDENCE_NONE.lower()
+    if not va:
+        return "changed"
+    return f"{abs(vb - va) / abs(va) * 100:.0f}% {'higher' if vb > va else 'lower'}"
+
+
+def _compare_sentence(metric: str, a: dict[str, Any] | None, b: dict[str, Any] | None) -> dict[str, Any]:
+    """``{metric, text, confidence, tone}``: one plain sentence about one headline metric, B first, A as 'was'."""
+    label = metrics_mod.label(metric)
+    ua, ub = _usable_agg(a), _usable_agg(b)
+    ref = b if ub else a
+    assert ref is not None
+    is_bool = ref.get("kind") == "bool"
+
+    def value(agg: dict[str, Any] | None, unit: str = "") -> str:
+        return f"{agg['successes']} of {agg['n']}{unit}" if agg and is_bool else _fmt_plain(metric, agg)
+
+    if is_bool:
+        phrase = metrics_mod.phrase(metric)
+        lead = f"{phrase[:1].upper()}{phrase[1:]} in " if ub else f"{label}: "
+        text = lead + (value(b, " runs") if ub else "not measured in B")
+    else:
+        text = f"{label} " + (value(b) if ub else "not measured in B")
+    text += f" (was {value(a)})" if ua else " (not measured in A)"
+    if not (ua and ub):
+        return {"metric": metric, "text": text + ".", "confidence": "", "tone": "neutral"}
+    assert a is not None and b is not None
+    if is_bool:
+        conf = confidence_phrase({metric: b}, {metric: a}, [metric], b["n"], a["n"]).lower()
+    else:
+        conf = _numeric_confidence(a, b)
+    return {"metric": metric, "text": f"{text} \u2014 {conf}.", "confidence": conf, "tone": _tone(metric, a, b)}
+
+
+def _compare_tasks(sa: dict[str, Any], sb: dict[str, Any], desc: Any, suite: str) -> list[dict[str, Any]]:
+    """One row per fixture: its primary outcome A vs B; ``differs`` when rates are at least a third apart."""
+    from evals.harness import fixtures as fx_mod
+
+    fa, fb = sa.get("per_fixture") or {}, sb.get("per_fixture") or {}
+    fixtures = _fixture_map(suite, None)
+    rows = []
+    for name in sorted(set(fa) | set(fb)):
+        ga, gb = fa.get(name) or {}, fb.get(name) or {}
+        fx = fixtures.get(name)
+        observed = {m for g in (ga, gb) for m, agg in g.items() if isinstance(agg, dict) and agg.get("kind") == "bool"}
+        pm = fx_mod.primary_metric(observed, fx.primary if fx is not None else None, tuple(desc.primary_outcome))
+
+        def count(group: dict[str, Any]) -> tuple[int, int] | None:
+            agg = group.get(pm)
+            if not _usable_agg(agg) or agg.get("kind") != "bool":
+                return None
+            s_, n_ = int(agg["successes"]), int(agg["n"])
+            return (n_ - s_, n_) if metrics_mod.is_inverted(pm) else (s_, n_)
+
+        ca, cb = count(ga), count(gb)
+        differs = bool(ca and cb and abs(ca[0] / ca[1] - cb[0] / cb[1]) >= DIFFER_MIN - 1e-5)
+        rows.append({"name": name, "title": fx_mod.fixture_title(fx) if fx is not None else name,
+                     "result": _primary_label(pm), "metric": pm,
+                     "a": f"{ca[0]} of {ca[1]}" if ca else NA, "b": f"{cb[0]} of {cb[1]}" if cb else NA,
+                     "differs": differs})
+    return rows
+
+
+def _technical_rows(ma: dict[str, Any], mb: dict[str, Any]) -> list[dict[str, Any]]:
+    return [{"metric": m, "a": _fmt_agg(ma.get(m), m), "b": _fmt_agg(mb.get(m), m), "delta": _fmt_delta(ma.get(m), mb.get(m)),
+             "overlap": _overlap(ma.get(m), mb.get(m))} for m in sorted(set(ma) | set(mb))]
 
 
 def build_compare_data(a: Path | str | dict[str, Any], b: Path | str | dict[str, Any]) -> dict[str, Any]:
     """Plain data for a two-summary comparison (shared by Markdown and HTML)."""
     sa, sb = _summary(a), _summary(b)
-    warnings: list[str] = []
-    if sa.get("suite") != sb.get("suite"):
-        warnings.append(f"summaries are for different suites: {sa.get('suite')} vs {sb.get('suite')}")
-    fa, fb = set(sa.get("fixtures") or []), set(sb.get("fixtures") or [])
-    if fa != fb:
-        warnings.append(f"fixture sets differ (only in one summary: {', '.join(sorted(fa ^ fb))})")
-    fpa = (sa.get("configuration") or {}).get("fingerprint")
-    fpb = (sb.get("configuration") or {}).get("fingerprint")
-    if fpa and fpa == fpb:
-        warnings.append(f"configuration fingerprints are identical ({fpa}); nothing changed between A and B")
+    suite = str(sb.get("suite") or sa.get("suite") or "")
+    desc = _compare_descriptor(suite)
     ma, mb = sa.get("metrics") or {}, sb.get("metrics") or {}
-    rows = []
-    for m in sorted(set(ma) | set(mb)):
-        x, y = ma.get(m), mb.get(m)
-        rows.append({"metric": m, "a": x, "b": y, "delta": _fmt_delta(x, y), "tone": delta_tone(x, y, m),
-                     "overlap": _overlap(x, y)})
+    changed = _what_changed(sa, sb)
+    headline = [m for m in desc.headline_metrics if _usable_agg(ma.get(m)) or _usable_agg(mb.get(m))]
+    if not headline:
+        headline = [m for m in (BEAD_DONE, COST, TURNS) if m in ma or m in mb]
+    others = sorted((m for m in set(ma) | set(mb) if m not in headline), key=lambda m: (metrics_mod.label(m), m))
+    title = str(sb.get("suite_title") or sa.get("suite_title") or desc.title or suite)
+    label_a, label_b = compare_label(sa), compare_label(sb)
+    diffs = {"a": _cfg(sa).get("guardrail_diff"), "b": _cfg(sb).get("guardrail_diff")}
     return {
-        "label_a": _label(sa), "label_b": _label(sb), "warnings": warnings,
-        "a": {"commit": sa.get("takt_commit", NA), "fingerprint": fpa or NA},
-        "b": {"commit": sb.get("takt_commit", NA), "fingerprint": fpb or NA},
-        "rows": rows,
+        "title": f"{title}: {label_a} vs {label_b}",
+        "suite": suite, "question": str(sb.get("suite_question") or sa.get("suite_question") or desc.question or ""),
+        "label_a": label_a, "label_b": label_b,
+        "warnings": _compare_warnings(sa, sb, changed),
+        "changed": changed,
+        "guardrail_diffs": {k: (v if isinstance(v, str) else None) for k, v in diffs.items()},
+        "answers": [_compare_sentence(m, ma.get(m), mb.get(m)) for m in headline],
+        "headline": [_compare_row(m, ma.get(m), mb.get(m)) for m in headline],
+        "others": [_compare_row(m, ma.get(m), mb.get(m)) for m in others],
+        "tasks": _compare_tasks(sa, sb, desc, suite),
+        "technical": {
+            "a": {"eval_id": sa.get("eval_id", NA), "commit": sa.get("takt_commit", NA),
+                  "fingerprint": _cfg(sa).get("fingerprint") or NA, "runner": sa.get("runner") or NOT_RECORDED,
+                  "models": _models_text(sa.get("models")) or NOT_RECORDED,
+                  "version": sa.get("version", 1)},
+            "b": {"eval_id": sb.get("eval_id", NA), "commit": sb.get("takt_commit", NA),
+                  "fingerprint": _cfg(sb).get("fingerprint") or NA, "runner": sb.get("runner") or NOT_RECORDED,
+                  "models": _models_text(sb.get("models")) or NOT_RECORDED,
+                  "version": sb.get("version", 1)},
+            "rows": _technical_rows(ma, mb),
+        },
     }
 
 
+def _compare_table_md(rows: list[dict[str, Any]]) -> list[str]:
+    body = []
+    for r in rows:
+        mark = r["arrow"] + (f" {r['verdict']}" if r["verdict"] and r["arrow"] != APPROX else "")
+        body.append([r["label"], r["a"], r["b"], mark or NA])
+    return _table(["Measure", "A", "B", "B vs A"], body)
+
+
+def _diff_md(text: str) -> list[str]:
+    return ["```diff", *text.rstrip("\n").splitlines(), "```"]
+
+
 def render_compare(a: Path | str | dict[str, Any], b: Path | str | dict[str, Any]) -> str:
-    """Compare two history summaries: per metric A, B, delta and interval overlap."""
+    """Compare two history summaries in plain language: what changed, the answer, tables, then raw metrics."""
     d = build_compare_data(a, b)
-    lines = [f"# Eval comparison: {d['label_a']} vs {d['label_b']}", ""]
+    lines = [f"# {d['title']}", ""]
+    if d["question"]:
+        lines += [d["question"], ""]
     for w in d["warnings"]:
         lines.append(f"> **Warning**: {w}")
     if d["warnings"]:
         lines.append("")
-    lines.append(f"- **A**: {d['label_a']}, commit {d['a']['commit']}, fingerprint {d['a']['fingerprint']}")
-    lines.append(f"- **B**: {d['label_b']}, commit {d['b']['commit']}, fingerprint {d['b']['fingerprint']}")
+    lines += ["## What changed", "", d["changed"]["sentence"] + ".", "", f"- **A**: {d['label_a']}",
+              f"- **B**: {d['label_b']}"]
+    diffs = d["guardrail_diffs"]
+    if any(v is not None for v in diffs.values()):
+        lines += ["", "### Guardrail changes versus the checked-in templates"]
+        for side in ("a", "b"):
+            text = diffs[side]
+            lines += ["", f"**{side.upper()}**:" + (f" {NOT_RECORDED}" if text is None else "" if text.strip() else " no changes")]
+            if text and text.strip():
+                lines += _diff_md(text)
+    lines += ["", "## The answer", ""]
+    lines += [f"- {x['text']}" for x in d["answers"]] or ["_No headline results._"]
+    lines += ["", "## Headline results", ""]
+    lines += _compare_table_md(d["headline"]) if d["headline"] else ["_No headline results._"]
+    explained = [f"- **{r['label']}**: {r['explanation']}" for r in d["headline"] if r["explanation"]]
+    if explained:
+        lines += ["", *explained]
+    lines += ["", "## All metrics", ""]
+    lines += _compare_table_md(d["others"]) if d["others"] else ["_No other metrics._"]
+    lines += ["", "## Results by task", ""]
+    if d["tasks"]:
+        lines += _table(["Task", "Main result", "A", "B", "Differs"],
+                        [[t["title"], t["result"], t["a"], t["b"], "yes" if t["differs"] else ""] for t in d["tasks"]])
+        lines += ["", "Differs = the pass rates are at least a third of the runs apart."]
+    else:
+        lines.append(f"_Per-task results {NOT_RECORDED}._")
+    t = d["technical"]
+    lines += ["", "## Technical details", ""]
+    for side in ("a", "b"):
+        x = t[side]
+        lines.append(f"- **{side.upper()}**: eval {x['eval_id']}, commit {x['commit']}, fingerprint {x['fingerprint']}, "
+                     f"runner {x['runner']}, models {x['models']}, summary version {x['version']}")
     lines.append("")
-    rows = [[r["metric"], _fmt_agg(r["a"], r["metric"]), _fmt_agg(r["b"], r["metric"]), r["delta"], r["overlap"]] for r in d["rows"]]
-    lines += _table(["Metric", "A", "B", "Delta (B−A)", "Intervals overlap"], rows)
+    lines += _table(["Metric", "A", "B", "Delta (B-A)", "Intervals overlap"],
+                    [[r["metric"], r["a"], r["b"], r["delta"], r["overlap"]] for r in t["rows"]])
     return "\n".join(lines) + "\n"
 
 
-__all__ = ["build_compare_data", "build_report_data", "render_compare", "render_report", "report_title", "view_summary"]
+__all__ = ["build_compare_data", "build_report_data", "compare_label", "render_compare", "render_report",
+           "report_title", "view_summary"]

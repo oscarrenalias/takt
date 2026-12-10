@@ -57,10 +57,10 @@ def build_report_parser() -> argparse.ArgumentParser:
     p.add_argument("--compare", nargs=2, metavar=("A", "B"), help="compare two history summary JSON files")
     p.add_argument("--format", choices=["md", "html", "both"], default="both",
                    help="report files to write into the results directory (default: both)")
-    p.add_argument("--open", action="store_true", dest="open_report", help="open report.html afterwards")
+    p.add_argument("--open", action="store_true", dest="open_report", help="open report.html (or, with --compare, compare.html) afterwards")
     p.add_argument("--sample", metavar="OUT_DIR",
                    help="write a realistic synthetic results directory to OUT_DIR, then render its report there")
-    p.add_argument("--html-out", metavar="FILE", help="with --compare: also write an HTML comparison page to FILE")
+    p.add_argument("--html-out", metavar="FILE", help="with --compare: write the HTML comparison page to FILE (default: compare.html next to B)")
     return p
 
 
@@ -257,12 +257,11 @@ def report_main(argv: list[str] | None = None) -> int:
     try:
         if args.compare:
             print(reporting.render_compare(args.compare[0], args.compare[1]), end="")
-            if args.html_out:
-                out = Path(args.html_out)
-                out.write_text(html_report.render_compare_html(args.compare[0], args.compare[1]), encoding="utf-8")
-                print(f"wrote {out}")
-                if args.open_report:
-                    _open_in_browser(out)
+            out = Path(args.html_out) if args.html_out else Path(args.compare[1]).resolve().parent / "compare.html"
+            out.write_text(html_report.render_compare_html(args.compare[0], args.compare[1]), encoding="utf-8")
+            print(f"wrote {out}")
+            if args.open_report:
+                _open_in_browser(out)
             return 0
         if args.sample:
             from evals.harness.sample_results import write_sample_results
