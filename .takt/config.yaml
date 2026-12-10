@@ -5,6 +5,8 @@ common:
   default_runner: claude
   templates_dir: templates/agents
   test_command: uv run pytest tests/ -n auto -q
+  language: "Python"
+  build_check_command: "uv run python -m py_compile <changed .py files>"
   test_timeout_seconds: 1800
   commit_bead_state: false
   agent_types:
