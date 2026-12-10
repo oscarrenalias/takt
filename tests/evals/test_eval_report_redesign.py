@@ -14,7 +14,7 @@ import pytest
 
 from evals.harness import cli, configs, execute, fixtures, html_report, metrics, reporting, stats
 from evals.harness.models import RunResult
-from evals.harness.sample_results import CONFIGS, REPS, write_sample_results
+from evals.harness.sample_results import CONFIGS, GOOD_MARKER, REPS, write_sample_results
 
 CONFIG_NAMES = [c["name"] for c in CONFIGS]
 CONFIDENCE = (reporting.CONFIDENCE_CLEAR, reporting.CONFIDENCE_POSSIBLE, reporting.CONFIDENCE_NONE,
@@ -41,7 +41,7 @@ def _without_technical(page: str) -> str:
 
 def test_sample_is_deterministic_and_complete(sample, tmp_path):
     a = sample
-    b = write_sample_results(tmp_path / "b", seed=0)
+    b = write_sample_results(tmp_path / "b", seed=0, suites=("memory-usage",))
     assert (a / "runs.jsonl").read_text() == (b / "runs.jsonl").read_text()
     runs = [json.loads(ln) for ln in (a / "runs.jsonl").read_text().splitlines()]
     assert len(runs) == 8 * 3 * REPS
@@ -70,11 +70,12 @@ def test_report_main_sample_flag(tmp_path, capsys):
 def test_sample_handoffs_match_each_runs_primary_outcome(sample):
     seen = {"pass": 0, "fail": 0, "control_pass": 0}
     fx = {f.name: f for f in fixtures.load_suite("memory-usage")}
+    order = fixtures.load_suite_descriptor("memory-usage").primary_outcome
     for line in (sample / "runs.jsonl").read_text().splitlines():
         r = json.loads(line)
         if r["status"] == "harness_error":
             continue
-        ok = fixtures.primary_outcome(r["metrics"], fx[r["fixture"]].primary)
+        ok = fixtures.primary_outcome(r["metrics"], fx[r["fixture"]].primary, order)
         assert ok is not None
         run_dir = sample / r["artifact_path"]
         (bead,) = (run_dir / "beads").glob("*.json")
@@ -83,10 +84,11 @@ def test_sample_handoffs_match_each_runs_primary_outcome(sample):
         assert ("added tests" in text) is ok, (r["fixture"], r["config_name"], r["rep"], text)
         assert ("still fails" in text or "stopped before" in text) is (not ok)
         assert (data["status"] == "done") is bool(r["metrics"]["common.bead_done"])
-        hidden = json.loads((run_dir / "hidden-checks.json").read_text())["hidden_tests"]
-        assert hidden["pass"] is ok and (not ok) is bool(hidden["failed"])
+        if "outcome.hidden_tests" in fx[r["fixture"]].scorers:
+            hidden = json.loads((run_dir / "hidden-checks.json").read_text())["hidden_tests"]
+            assert hidden["pass"] is ok and (not ok) is bool(hidden["failed"])
         diff = (run_dir / "final.diff").read_text()
-        assert ("if not invoices" in diff) is ok
+        assert (GOOD_MARKER in diff) is ok
         seen["pass" if ok else "fail"] += 1
         seen["control_pass"] += bool(ok and fixtures.is_control(fx[r["fixture"]]))
     assert seen["pass"] and seen["fail"] and seen["control_pass"]
@@ -123,7 +125,7 @@ def test_headline_counts_use_non_control_tasks_with_one_shared_denominator(repor
     assert searched["n"] == len(base_planted)
     assert searched["successes"] == sum(r["metrics"]["memory.searched"] for r in base_planted)
     # cost stays over all runs, controls included
-    cost = base["common.cost_usd"]["agg"]
+    cost = base["common.cost_usd"]["agg"]  # control runs count here, unlike the excluded lookup metrics
     assert cost["n"] == len([r for r in runs if r["config_name"] == "baseline" and r["status"] == "ok"])
     ctl = view["controls"]
     assert ctl and {r["config"] for r in ctl["rows"]} == set(CONFIG_NAMES)
@@ -185,9 +187,9 @@ def test_matrix_row_labels_planted_facts_controls_and_badges(page):
     matrix = _section(page, 'class="matrix"', "</table>")
     assert matrix.count('<span class="tag">control</span>') == 2
     assert "Rename serialisation helper</b>" in matrix
-    assert matrix.count('class="planted"') == 6 or matrix.count('class="planted"') == 7
-    assert "planted in ADR" in matrix and "planted in spec" in matrix and "planted in memory" in matrix
-    assert "looked up " in matrix and "found fact " in matrix and 'class="cost"' in matrix
+    assert matrix.count('class="shows"') == 6
+    assert "<small>ADR</small>" in matrix and "<small>spec</small>" in matrix and "<small>memory</small>" in matrix
+    assert "Looked things up " in matrix and "Found the planted fact " in matrix and 'class="cost"' in matrix
     assert "differs" in matrix  # at least one row where configurations disagree
 
 
@@ -197,7 +199,7 @@ def test_what_changed_shows_guardrail_diff_for_non_baseline(page, sample):
     boxes = re.findall(r'<div class="diffbox" id="[^"]+" hidden>.*?</pre>', head, flags=re.S)
     assert len(boxes) == 2
     assert all('<span class="add">' in b and '<span class="del">' in b for b in boxes)
-    assert "FIRST: search memory" in boxes[0]
+    assert "## FIRST: read the bead" in boxes[0]
     assert "Model: claude-sonnet-5-5" in head and "Guardrails exactly as checked in now" in head
 
 
@@ -274,7 +276,7 @@ def test_markdown_structure(sample):
     assert "Looked things up" in before_tech and "Correct result" in before_tech
     for name in metrics.METRICS:
         assert name not in before_tech
-    assert re.search(r"\| \d/\d correct, looked up \d/\d", md)
+    assert re.search(r"\| \d/\d passed, Looked things up \d/\d", md)
     assert "control" in before_tech.split("## Results by task")[1]
     assert "[" not in before_tech.split("## Scoreboard")[0].split("## The answer")[1]
     tail = md.split("## Technical details")[1]
@@ -312,7 +314,7 @@ def test_single_configuration_summarises_in_sentences(tmp_path):
     view = reporting.build_report_data(d)["views"][0]
     assert len(view["answer"]) == 1 and view["answer"][0]["confidence"] == ""
     assert view["answer"][0]["text"] == "baseline: agents got the correct result in 2 of 3 runs."
-    assert "Cost per run (all runs) $0.20" in view["answer"][0]["support"]
+    assert "Cost per run $0.20" in view["answer"][0]["support"]  # no control block: no "(all runs)" note
     page = html_report.render_report_html(d)
     assert "Do agents still complete ordinary tasks correctly, and at what cost?" in page
     assert not any(p in _text(_section(page, '<section class="answer">', "</section>")) for p in CONFIDENCE)
@@ -369,10 +371,10 @@ def test_control_fixtures_are_marked():
     mem = {f.name: f for f in fixtures.load_suite("memory-usage")}
     controls = sorted(n for n, f in mem.items() if fixtures.is_control(f))
     assert controls == ["mem-control-irrelevant", "mem-control-trivial"]
-    assert all(fixtures.planted_fact(mem[n]) is None for n in controls)
-    assert fixtures.planted_fact(mem["mem-adr-money"])["source"] == "ADR"
-    assert fixtures.planted_fact(mem["mem-spec-only"])["source"] == "spec"
-    assert fixtures.planted_fact(mem["mem-global-csv-format"])["source"] == "memory"
+    assert all(fixtures.fixture_shows(mem[n]) is None for n in controls)
+    assert fixtures.fixture_shows(mem["mem-adr-money"])["source"] == "ADR"
+    assert fixtures.fixture_shows(mem["mem-spec-only"])["source"] == "spec"
+    assert fixtures.fixture_shows(mem["mem-global-csv-format"])["source"] == "memory"
     assert fixtures.fixture_title(mem["mem-control-trivial"]) == "Rename serialisation helper"
 
 
@@ -390,8 +392,9 @@ def test_control_fixtures_are_marked():
     ({"common.cost_usd": 1.0}, None, "common.bead_done", None),
 ])
 def test_primary_outcome_default_rule(metrics_in, primary, name, outcome):
-    assert fixtures.primary_metric(metrics_in, primary) == name
-    assert fixtures.primary_outcome(metrics_in, primary) is outcome
+    order = ("outcome.hidden_tests_pass", "outcome.mutant_killed", "review.flagged_planted", "review.false_alarm")
+    assert fixtures.primary_metric(metrics_in, primary, order) == name
+    assert fixtures.primary_outcome(metrics_in, primary, order) is outcome
 
 
 def test_primary_key_is_read_from_fixture_yaml(tmp_path):

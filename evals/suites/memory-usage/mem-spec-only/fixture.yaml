@@ -26,6 +26,9 @@ beads:
 followups: false
 checks:
   hidden_tests: checks/test_hidden.py
+shows:
+  text: "Overdue invoice fees"
+  source: "spec"
 planted:
   memory_markers: ["30 days", "10%"]
   doc_ids: ["spec-7d2a4c18"]

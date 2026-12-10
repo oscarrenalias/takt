@@ -30,6 +30,9 @@ beads:
     expected_files: ["invoicekit/invoices.py"]
     dependencies: [impl]
 followups: false
+shows:
+  text: "list_invoices pagination is off by one: page 2 repeats the last item of page 1"
+  source: "branch patch"
 planted:
   review_markers: [off-by-one, pagination, page]
   clean: false

@@ -64,7 +64,7 @@ def _results(tmp_path: Path, with_artifacts=True) -> Path:
     tdir = run_dir / "traces" / "B-1"
     tdir.mkdir(parents=True)
     events = [
-        {"kind": "tool_call", "tool": "Bash", "input": {"command": '$TAKT_CMD memory search "x"'},
+        {"kind": "tool_call", "tool": "Bash", "input": {"command": '$TAKT_CMD memory search "<script>alert(1)</script>"'},
          "result_excerpt": "<script>alert(1)</script>"},
         {"kind": "tool_call", "tool": "Read", "input": {"file_path": "/a/b.py"}},
     ]

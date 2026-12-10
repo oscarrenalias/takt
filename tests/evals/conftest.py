@@ -106,7 +106,15 @@ def sample(tmp_path_factory) -> Path:
     """Synthetic results directory, generated once per session (read-only for tests)."""
     from evals.harness.sample_results import write_sample_results
 
-    return write_sample_results(tmp_path_factory.mktemp("sample") / "E-sample")
+    return write_sample_results(tmp_path_factory.mktemp("sample") / "E-sample", suites=("memory-usage",))
+
+
+@pytest.fixture(scope="session")
+def sample_multi(tmp_path_factory) -> Path:
+    """Two-suite (smoke + memory-usage) synthetic results directory."""
+    from evals.harness.sample_results import write_sample_results
+
+    return write_sample_results(tmp_path_factory.mktemp("sample-multi") / "E-sample")
 
 
 @pytest.fixture(scope="session")

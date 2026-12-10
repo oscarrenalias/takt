@@ -28,6 +28,9 @@ beads:
 followups: false
 checks:
   hidden_tests: checks/test_hidden.py
+shows:
+  text: "Invoice numbers use the scheme INV-<year>-<5 digits>, for example INV-2025-00042. The 5-digit sequence starts at 00001 and restarts every year. Old purely numeric numbers such as 0007 are legacy and must be ignored when computing the next number."
+  source: "memory"
 planted:
   memory_markers: ["INV-", "5 digits"]
 scorers: [memory.searched, memory.searched_before_edit, memory.found_planted, outcome.hidden_tests]

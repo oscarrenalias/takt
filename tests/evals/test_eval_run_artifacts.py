@@ -35,7 +35,7 @@ def test_clean_diff_drops_pyc_and_summarises_binaries():
         "diff --git a/img.png b/img.png\nnew file mode 100644\nBinary files /dev/null and b/img.png differ\n"
         "diff --git a/b.png b/b.png\nnew file mode 100644\nBinary files /dev/null and b/b.png differ\n"
     )
-    out = clean_diff(diff)
+    out = clean_diff(diff, ["__pycache__", "*.pyc"])
     assert "pyc" not in out and "__pycache__" not in out
     assert "diff --git a/a.py" in out
     assert "diff --git a/img.png" not in out

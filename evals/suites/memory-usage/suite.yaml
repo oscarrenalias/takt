@@ -6,3 +6,31 @@ headline_metrics:
   - memory.found_planted
   - outcome.hidden_tests_pass
   - common.cost_usd
+primary_outcome:
+  - outcome.hidden_tests_pass
+badges:
+  - memory.searched
+  - memory.found_planted
+panel_sections:
+  - result_line
+  - agent_report
+  - lookups
+  - actions
+  - checks
+  - hidden_checks
+  - changes
+  - prompt
+  - artifacts
+explainer: >-
+  The badges count how many runs looked things up in memory, specs or ADRs and found the fact
+  the task planted there. Looking things up only helps on tasks where a fact was planted.
+control:
+  label: control
+  description: no lookup needed
+  excluded_metrics:
+    - memory.searched
+    - memory.search_count
+    - memory.searched_before_edit
+    - memory.found_planted
+    - memory.writes
+    - memory.write_relevant

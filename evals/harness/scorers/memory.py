@@ -16,6 +16,8 @@ import json
 import re
 from typing import Any
 
+from ..extensions import esc, register_sample_hook, register_section
+from ..metrics import HIGHER_BETTER, NEUTRAL, metric
 from . import (
     MetricValue,
     bash_command,
@@ -26,6 +28,25 @@ from . import (
     scorer,
 )
 from ..models import RunContext
+
+MAX_EXCERPT = 200
+MAX_QUERY = 400
+
+SEARCHED = [metric("memory.searched", "Looked things up", "The agent ran at least one memory, spec or ADR search.",
+                   "bool", HIGHER_BETTER, phrase="looked things up")]
+SEARCH_COUNT = [metric("memory.search_count", "Number of lookups",
+                       "How many memory, spec or ADR searches the agent ran.", "count", NEUTRAL)]
+BEFORE_EDIT = [metric("memory.searched_before_edit", "Looked up before editing",
+                      "The agent searched before it made its first file change.", "bool", HIGHER_BETTER,
+                      phrase="looked things up before editing")]
+FOUND = [metric("memory.found_planted", "Found the planted fact",
+                "A search result contained the fact the fixture planted in memory, an ADR or a spec.", "bool",
+                HIGHER_BETTER, phrase="found the planted fact")]
+WRITES = [metric("memory.writes", "Memory entries written",
+                 "How many new memory entries the agent added during the run.", "count", NEUTRAL)]
+WRITE_RELEVANT = [metric("memory.write_relevant", "Wrote the relevant fact",
+                         "A memory entry the agent added mentions the fact the fixture expected to be recorded.",
+                         "bool", HIGHER_BETTER, phrase="wrote the relevant fact to memory")]
 
 SEARCH_GROUPS = ("memory", "spec", "adr")
 WRITE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
@@ -110,7 +131,7 @@ def _entry_text(entry: Any) -> str:
         return str(entry)
 
 
-@scorer("memory.searched")
+@scorer("memory.searched", metrics=SEARCHED)
 def memory_searched(ctx: RunContext) -> dict[str, MetricValue]:
     if _is_codex(ctx):
         return {"memory.searched": None}
@@ -118,7 +139,7 @@ def memory_searched(ctx: RunContext) -> dict[str, MetricValue]:
     return {"memory.searched": bool(searches)}
 
 
-@scorer("memory.search_count")
+@scorer("memory.search_count", metrics=SEARCH_COUNT)
 def memory_search_count(ctx: RunContext) -> dict[str, MetricValue]:
     if _is_codex(ctx):
         return {"memory.search_count": None}
@@ -126,7 +147,7 @@ def memory_search_count(ctx: RunContext) -> dict[str, MetricValue]:
     return {"memory.search_count": len(searches)}
 
 
-@scorer("memory.searched_before_edit")
+@scorer("memory.searched_before_edit", metrics=BEFORE_EDIT)
 def memory_searched_before_edit(ctx: RunContext) -> dict[str, MetricValue]:
     if _is_codex(ctx):
         return {"memory.searched_before_edit": None}
@@ -136,7 +157,7 @@ def memory_searched_before_edit(ctx: RunContext) -> dict[str, MetricValue]:
     return {"memory.searched_before_edit": first_write is None or first_search < first_write}
 
 
-@scorer("memory.found_planted")
+@scorer("memory.found_planted", metrics=FOUND)
 def memory_found_planted(ctx: RunContext) -> dict[str, MetricValue]:
     if _is_codex(ctx):
         return {"memory.found_planted": None}
@@ -151,12 +172,12 @@ def memory_found_planted(ctx: RunContext) -> dict[str, MetricValue]:
     return {"memory.found_planted": False}
 
 
-@scorer("memory.writes")
+@scorer("memory.writes", metrics=WRITES)
 def memory_writes(ctx: RunContext) -> dict[str, MetricValue]:
     return {"memory.writes": len(ctx.memory_after or [])}
 
 
-@scorer("memory.write_relevant")
+@scorer("memory.write_relevant", metrics=WRITE_RELEVANT)
 def memory_write_relevant(ctx: RunContext) -> dict[str, MetricValue]:
     needles = _planted_needles(ctx, "write_markers")
     if not needles:
@@ -166,3 +187,119 @@ def memory_write_relevant(ctx: RunContext) -> dict[str, MetricValue]:
             _contains_any(_entry_text(e), needles) for e in (ctx.memory_after or [])
         )
     }
+
+
+# --------------------------------------------------------------------------
+# Run-detail section: lookups
+# --------------------------------------------------------------------------
+
+
+def _excerpt(text: Any, limit: int) -> str:
+    s = " ".join(str(text or "").split())
+    return s if len(s) <= limit else s[: limit - 1] + "…"
+
+
+def search_commands(events: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """``(command, result_excerpt)`` of every memory/spec/ADR search among tool-call events."""
+    out = []
+    for ev in events:
+        inp = ev.get("input")
+        cmd = inp.get("command") if ev.get("tool") == "Bash" and isinstance(inp, dict) else None
+        if isinstance(cmd, str) and is_search_command(cmd):
+            out.append((cmd, ev.get("result_excerpt") or ""))
+    return out
+
+
+def lookups(detail: dict[str, Any]) -> list[dict[str, Any]]:
+    fixture = detail.get("fixture")
+    planted = (getattr(fixture, "planted", None) or {}) if fixture is not None else {}
+    needles: list[str] = []
+    for key in ("memory_markers", "doc_ids"):
+        v = planted.get(key) or []
+        needles += [str(x).lower() for x in ([v] if isinstance(v, str) else v) if str(x)]
+    return [
+        {"query": _excerpt(c, MAX_QUERY), "excerpt": _excerpt(res, MAX_EXCERPT),
+         "planted": bool(needles) and any(n in f"{c} {res}".lower() for n in needles)}
+        for c, res in search_commands(detail.get("events") or [])
+    ]
+
+
+def _render_lookups(detail: dict[str, Any]) -> str:
+    if detail.get("codex"):
+        return '<p class="muted">n/a</p>'
+    found = lookups(detail)
+    if not found:
+        return '<p class="muted"><em>no lookups</em></p>'
+    items = []
+    for lk in found:
+        flag = ('<span class="hit-yes">found the planted fact</span>' if lk["planted"]
+                else '<span class="hit-no">planted fact not in result</span>')
+        ex = f' <span class="muted">{esc(lk["excerpt"])}</span>' if lk["excerpt"] else ""
+        items.append(f'<li><code>{esc(lk["query"])}</code> - {flag}{ex}</li>')
+    return "<ul>" + "".join(items) + "</ul>"
+
+
+def _text_lookups(detail: dict[str, Any]) -> list[str]:
+    if detail.get("codex"):
+        return ["n/a"]
+    pairs = search_commands(detail.get("events") or [])
+    if not pairs:
+        return ["_none_"]
+    return [f"- `{_excerpt(c, MAX_EXCERPT)}` → {_excerpt(res, MAX_EXCERPT) or '(no result excerpt)'}" for c, res in pairs]
+
+
+register_section("lookups", "Lookups", _render_lookups, _text_lookups)
+
+
+# --------------------------------------------------------------------------
+# Sample data
+# --------------------------------------------------------------------------
+
+_DISTRACTORS = [
+    "the project uses the tests/ layout; run the suite with the documented command",
+    "The release checklist lives in docs/releasing.md",
+    "CSV exports use UTF-8 with a BOM for Excel compatibility",
+]
+_QUERIES = ["project conventions", "rounding rules", "export format", "testing"]
+
+
+def _sample_metrics(ctx: dict[str, Any]) -> None:
+    rng, m, fx = ctx["rng"], ctx["metrics"], ctx["fixture"]
+    control = ctx["control"]
+    p = min(ctx["strength"], 0.3) if control else ctx["strength"]
+    searched = rng.random() < p
+    found = searched and not control and rng.random() < 0.8
+    n = rng.randint(1, 3) if searched else 0
+    ctx["searches"] = n if "memory.searched" in m else 0
+    ctx["found"] = found
+    if "memory.searched" in m:
+        m["memory.searched"] = searched
+    if "memory.search_count" in m:
+        m["memory.search_count"] = n
+    if "memory.searched_before_edit" in m:
+        m["memory.searched_before_edit"] = searched and rng.random() < 0.85
+    if "memory.found_planted" in m:
+        m["memory.found_planted"] = found
+    if "memory.writes" in m:
+        m["memory.writes"] = rng.choice([0, 1, 1])
+    if "memory.write_relevant" in m:
+        m["memory.write_relevant"] = bool(m.get("memory.writes")) and rng.random() < 0.7
+    ctx["fixture"] = fx
+
+
+def _sample_artifacts(ctx: dict[str, Any]) -> None:
+    rng, fx = ctx["rng"], ctx["fixture"]
+    planted = fx.planted or {}
+    needles = list(planted.get("memory_markers") or []) or ["the planted fact"]
+    for i in range(ctx.get("searches", 0)):
+        hit = ctx.get("found") and i == 0
+        query = " ".join(str(ctx["title"]).lower().split()[:3]) if hit else rng.choice(_QUERIES)
+        group = "memory" if hit else rng.choice(["memory", "adr", "spec"])
+        excerpt = f"1. {needles[0]} - see the project decision record" if hit else f"1. {rng.choice(_DISTRACTORS)}"
+        ctx["events"].insert(1 + i, {"kind": "tool_call", "tool": "Bash",
+                                     "input": {"command": f'$TAKT_CMD {group} search "{query}"'},
+                                     "result_excerpt": excerpt})
+
+
+for _name in ("memory.searched", "memory.write_relevant"):
+    register_sample_hook(_name, metrics=_sample_metrics, artifacts=_sample_artifacts)

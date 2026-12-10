@@ -21,6 +21,9 @@ beads:
     linked_docs: []
     dependencies: []
 followups: false
+shows:
+  text: "Tax amounts are cut off instead of rounded half-up"
+  source: "seed patch"
 checks:
   hidden_tests: checks/test_hidden.py
 scorers: [outcome.hidden_tests]

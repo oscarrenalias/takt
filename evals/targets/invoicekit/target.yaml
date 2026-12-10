@@ -1,3 +1,19 @@
 language: Python
 test_command: python -m pytest -q
 build_check_command: python -m py_compile <changed files>
+# Command that runs one hidden check file ({file} is relative to the scratch copy); pass = exit code 0.
+hidden_check_command: python -m pytest -q -p no:cacheprovider {file}
+# Regexes whose first group is summed over the output to count passed / failed tests.
+result_counts:
+  passed: '(\d+) passed'
+  failed: '(\d+) (?:failed|errors?)'
+# Excluded when copying the target and from final.diff.
+ignore:
+  - __pycache__
+  - "*.pyc"
+  - .pytest_cache
+  - .venv
+  - venv
+  - "*.egg-info"
+# Where hidden check files are placed inside the scratch copy.
+hidden_check_dest: tests/

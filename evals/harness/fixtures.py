@@ -8,8 +8,10 @@ fixtures.
 
 from __future__ import annotations
 
+import importlib.util
 import re
-from dataclasses import dataclass
+import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,8 @@ from agent_takt.documents.frontmatter import FrontmatterError, read_frontmatter_
 from agent_takt.documents.spec_type import SPEC_ID_RE
 from agent_takt.models import AGENT_TYPES
 
+from evals.harness import extensions
+from evals.harness import metrics as metrics_mod
 from evals.harness.models import Fixture
 from evals.harness.scorers import known_scorers
 
@@ -118,12 +122,22 @@ def load_fixture(path: str | Path) -> Fixture:
     if not (TARGETS_DIR / target).is_dir():
         raise fail(f"key 'target': directory evals/targets/{target} does not exist")
 
+    _load_suite_modules(fixture_dir.parent)
     seed = data.get("seed") or {}
     checks = data.get("checks") or {}
     planted = data.get("planted") or {}
-    for key, val in (("seed", seed), ("checks", checks), ("planted", planted)):
+    shows = data.get("shows") or {}
+    for key, val in (("seed", seed), ("checks", checks), ("planted", planted), ("shows", shows)):
         if not isinstance(val, dict):
             raise fail(f"key '{key}' must be a mapping")
+    if shows:
+        if not isinstance(shows.get("text"), str) or not shows["text"].strip():
+            raise fail("key 'shows.text' must be a non-empty string")
+        if "source" in shows and not isinstance(shows["source"], str):
+            raise fail("key 'shows.source' must be a string")
+        unknown_shows = sorted(set(shows) - {"text", "source"})
+        if unknown_shows:
+            raise fail(f"key 'shows': unknown keys {', '.join(unknown_shows)}; allowed: text, source")
     kind = data.get("kind") or ""
     if not isinstance(kind, str):
         raise fail("key 'kind' must be a string")
@@ -142,7 +156,7 @@ def load_fixture(path: str | Path) -> Fixture:
             raise fail(f"key '{key}' must be a non-empty relative path")
         f = base / rel
         if not f.is_file():
-            raise fail(f"key '{key}': file not found: {rel} (looked in {base})")
+            raise fail(f"key '{key}': file not found: {rel} (expected under {base})")
         return f
 
     # seed files
@@ -230,22 +244,9 @@ def load_fixture(path: str | Path) -> Fixture:
                     )
             seen.add(alias)
 
-    # checks
-    if checks.get("hidden_tests"):
-        need_file(fixture_dir, checks["hidden_tests"], "checks.hidden_tests")
-    mutants = checks.get("mutants") or []
-    if not isinstance(mutants, list):
-        raise fail("key 'checks.mutants' must be a list")
-    for i, m in enumerate(mutants):
-        key = f"checks.mutants[{i}]"
-        if not isinstance(m, dict):
-            raise fail(f"key '{key}' must be a mapping")
-        for sub in ("replace", "with", "reference_test"):
-            if not m.get(sub):
-                raise fail(f"key '{key}.{sub}' is required")
-        need_file(TARGETS_DIR / target, m["replace"], f"{key}.replace")
-        need_file(fixture_dir, m["with"], f"{key}.with")
-        need_file(fixture_dir, m["reference_test"], f"{key}.reference_test")
+    # keys owned by scorer modules (e.g. ``checks``) are validated by their validators
+    for validate in extensions.fixture_validators():
+        validate(data, fixture_dir, TARGETS_DIR / target, fail)
 
     # scorers
     known = set(known_scorers())
@@ -266,6 +267,7 @@ def load_fixture(path: str | Path) -> Fixture:
         path=fixture_dir,
         kind=kind,
         primary=primary,
+        shows={"text": str(shows["text"]).strip(), "source": str(shows.get("source") or "").strip()} if shows else {},
     )
 
 
@@ -280,23 +282,52 @@ def _frontmatter(f: Path, label: str, rel: str) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Suite descriptor, primary outcome and planted-fact helpers (used by reports)
+# Suite descriptor: suite.yaml (presentation declared by the suite)
 # ---------------------------------------------------------------------------
 
 SUITE_FILE = "suite.yaml"
-DEFAULT_HEADLINE_METRICS: tuple[str, ...] = (
-    "outcome.hidden_tests_pass", "common.bead_done", "common.cost_usd", "common.turns",
+DEFAULT_HEADLINE_METRICS: tuple[str, ...] = ("common.bead_done", "common.cost_usd", "common.turns")
+FALLBACK_OUTCOME = "common.bead_done"
+# Run-detail sections the report core renders itself; scorer modules add more.
+CORE_SECTIONS: tuple[str, ...] = (
+    "agent_report", "result_line", "actions", "checks", "changes", "prompt", "artifacts",
 )
+DEFAULT_PANEL_SECTIONS: tuple[str, ...] = CORE_SECTIONS
+SUITE_KEYS: tuple[str, ...] = (
+    "title", "question", "headline_metrics", "primary_outcome", "badges", "panel_sections", "explainer",
+    "control", "scorer_modules",
+)
+CONTROL_KEYS: tuple[str, ...] = ("label", "excluded_metrics", "description")
+CONTROL_KIND = "control"
+
+
+class SuiteError(FixtureError):
+    """Raised when a suite.yaml declares something invalid (unknown metric or section, wrong type)."""
+
+
+@dataclass(frozen=True)
+class ControlSpec:
+    """Suite-declared control behaviour: which fixtures, which metrics, and the wording."""
+
+    label: str = "control"
+    excluded_metrics: tuple[str, ...] = ()
+    description: str = ""
 
 
 @dataclass(frozen=True)
 class SuiteDescriptor:
-    """Plain-language description of a suite: title, question and headline metrics."""
+    """Everything a suite declares about its presentation (see evals/README.md, ``suite.yaml``)."""
 
     name: str
     title: str
     question: str
     headline_metrics: tuple[str, ...]
+    primary_outcome: tuple[str, ...] = ()
+    badges: tuple[str, ...] = ()
+    panel_sections: tuple[str, ...] = DEFAULT_PANEL_SECTIONS
+    explainer: tuple[str, ...] = ()
+    control: ControlSpec | None = None
+    scorer_modules: tuple[str, ...] = ()
 
 
 def default_suite_descriptor(name: str) -> SuiteDescriptor:
@@ -308,39 +339,157 @@ def default_suite_descriptor(name: str) -> SuiteDescriptor:
     )
 
 
-def load_suite_descriptor(name: str, suites_dir: Path | None = None) -> SuiteDescriptor:
-    """Load ``<suites>/<name>/suite.yaml``; a missing or invalid file yields defaults."""
-    default = default_suite_descriptor(name)
-    root = Path(suites_dir) if suites_dir is not None else SUITES_DIR
-    path = root / name / SUITE_FILE
+_MODULES: dict[Path, Any] = {}
+
+
+def _import_scorer_module(entry: str, base: Path) -> None:
+    """Import a suite's scorer module: a ``.py`` path relative to the suite directory, or a dotted name."""
+    if entry.endswith(".py"):
+        path = (base / entry).resolve()
+        if path in _MODULES:
+            return
+        if not path.is_file():
+            raise SuiteError(f"suite {base.name!r}: scorer module not found: {entry}")
+        name = f"evals_suite_{re.sub(r'[^A-Za-z0-9_]', '_', base.name)}_{path.stem}"
+        spec = importlib.util.spec_from_file_location(name, path)
+        if spec is None or spec.loader is None:
+            raise SuiteError(f"suite {base.name!r}: cannot import scorer module {entry}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        _MODULES[path] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(name, None)
+            _MODULES.pop(path, None)
+            raise
+        return
+    importlib.import_module(entry)
+
+
+def _suite_yaml(suite_dir: Path) -> Any:
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        return yaml.safe_load((suite_dir / SUITE_FILE).read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):
-        return default
-    if not isinstance(data, dict):
-        return default
-    raw = data.get("headline_metrics")
-    metrics = tuple(str(m) for m in raw if isinstance(m, str)) if isinstance(raw, list) else ()
+        return None
+
+
+def _load_suite_modules(suite_dir: Path) -> None:
+    """Import the scorer modules a suite's suite.yaml lists (so its metrics, sections and scorers exist)."""
+    data = _suite_yaml(suite_dir)
+    raw = data.get("scorer_modules") if isinstance(data, dict) else None
+    for entry in raw if isinstance(raw, list) else []:
+        if isinstance(entry, str) and entry.strip():
+            _import_scorer_module(entry.strip(), suite_dir)
+
+
+def _str_tuple(data: dict[str, Any], key: str, fail: Any) -> tuple[str, ...]:
+    raw = data.get(key)
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or not all(isinstance(x, str) and x.strip() for x in raw):
+        raise fail(f"key '{key}' must be a list of non-empty strings")
+    return tuple(x.strip() for x in raw)
+
+
+def _known_metrics(names: tuple[str, ...], key: str, fail: Any, bool_only: bool = False) -> tuple[str, ...]:
+    known = set(metrics_mod.known())
+    for n in names:
+        if n not in known:
+            raise fail(f"key '{key}': unknown metric {n!r}; known metrics: {', '.join(sorted(known))}")
+        if bool_only and metrics_mod.kind(n) != "bool":
+            raise fail(f"key '{key}': metric {n!r} is not a boolean metric")
+    return names
+
+
+def parse_suite_descriptor(name: str, data: dict[str, Any], suite_dir: Path | None = None) -> SuiteDescriptor:
+    """Validate a parsed suite.yaml mapping into a descriptor; invalid declarations raise ``SuiteError``."""
+    default = default_suite_descriptor(name)
+
+    def fail(msg: str) -> SuiteError:
+        return SuiteError(f"suite {name!r}: {msg}")
+
+    unknown = sorted(set(data) - set(SUITE_KEYS))
+    if unknown:
+        raise fail(f"unknown keys {', '.join(unknown)}; allowed keys: {', '.join(SUITE_KEYS)}")
+    modules = _str_tuple(data, "scorer_modules", fail)
+    if suite_dir is not None:
+        for entry in modules:
+            _import_scorer_module(entry, suite_dir)
+    for key in ("title", "question"):
+        if data.get(key) is not None and not isinstance(data[key], str):
+            raise fail(f"key '{key}' must be a string")
+    headline = _known_metrics(_str_tuple(data, "headline_metrics", fail), "headline_metrics", fail)
+    outcome = _known_metrics(_str_tuple(data, "primary_outcome", fail), "primary_outcome", fail, bool_only=True)
+    badges = _known_metrics(_str_tuple(data, "badges", fail), "badges", fail, bool_only=True)
+    sections = _str_tuple(data, "panel_sections", fail) or DEFAULT_PANEL_SECTIONS
+    valid_sections = set(CORE_SECTIONS) | set(extensions.known_sections())
+    for sec in sections:
+        if sec not in valid_sections:
+            raise fail(f"key 'panel_sections': unknown section {sec!r}; known sections: "
+                       f"{', '.join(sorted(valid_sections))}")
+    raw_explainer = data.get("explainer")
+    if raw_explainer is None:
+        explainer: tuple[str, ...] = ()
+    elif isinstance(raw_explainer, str):
+        explainer = tuple(p.strip() for p in re.split(r"\n\s*\n", raw_explainer) if p.strip())
+    elif isinstance(raw_explainer, list) and all(isinstance(x, str) for x in raw_explainer):
+        explainer = tuple(x.strip() for x in raw_explainer if x.strip())
+    else:
+        raise fail("key 'explainer' must be a string or a list of strings")
+    control = None
+    raw_control = data.get("control")
+    if raw_control is not None:
+        if not isinstance(raw_control, dict):
+            raise fail("key 'control' must be a mapping")
+        bad = sorted(set(raw_control) - set(CONTROL_KEYS))
+        if bad:
+            raise fail(f"key 'control': unknown keys {', '.join(bad)}; allowed: {', '.join(CONTROL_KEYS)}")
+        for k in ("label", "description"):
+            if raw_control.get(k) is not None and not isinstance(raw_control[k], str):
+                raise fail(f"key 'control.{k}' must be a string")
+        excluded = _known_metrics(_str_tuple(raw_control, "excluded_metrics", fail), "control.excluded_metrics", fail)
+        control = ControlSpec(label=str(raw_control.get("label") or CONTROL_KIND).strip(), excluded_metrics=excluded,
+                              description=str(raw_control.get("description") or "").strip())
     return SuiteDescriptor(
         name=name,
         title=str(data.get("title") or default.title),
         question=str(data.get("question") or default.question),
-        headline_metrics=metrics or default.headline_metrics,
+        headline_metrics=headline or default.headline_metrics,
+        primary_outcome=outcome,
+        badges=badges,
+        panel_sections=tuple(sections),
+        explainer=explainer,
+        control=control,
+        scorer_modules=modules,
     )
+
+
+def load_suite_descriptor(name: str, suites_dir: Path | None = None) -> SuiteDescriptor:
+    """Load and validate ``<suites>/<name>/suite.yaml``.
+
+    A missing file, unreadable YAML or a non-mapping yields defaults. A mapping
+    that declares an unknown key, metric or section raises ``SuiteError``.
+    """
+    root = Path(suites_dir) if suites_dir is not None else SUITES_DIR
+    suite_dir = root / name
+    data = _suite_yaml(suite_dir)
+    if not isinstance(data, dict):
+        return default_suite_descriptor(name)
+    return parse_suite_descriptor(name, data, suite_dir)
 
 
 def _is_bool(value: Any) -> bool:
     return isinstance(value, bool)
 
 
-def primary_metric(observed: Any, primary: str | None = None) -> str:
+def primary_metric(observed: Any, primary: str | None = None, order: tuple[str, ...] | list[str] = ()) -> str:
     """Name of the boolean metric that defines a run's primary outcome.
 
     ``primary`` (from fixture.yaml) wins when observed as a boolean. Otherwise
-    the default rule applies: hidden tests pass, else mutant killed, else
-    review flagged the planted bug, else no review false alarm (clean
-    fixtures), else the bead finished. ``observed`` is a metrics mapping or a
-    set of metric names; for a mapping only non-null booleans count.
+    the first metric of ``order`` (the suite's ``primary_outcome`` list) that
+    was observed, else ``common.bead_done``. ``observed`` is a metrics mapping
+    or a set of metric names; for a mapping only non-null booleans count.
     """
     if isinstance(observed, dict):
         usable = {k for k, v in observed.items() if _is_bool(v)}
@@ -348,64 +497,31 @@ def primary_metric(observed: Any, primary: str | None = None) -> str:
         usable = set(observed or ())
     if primary and primary in usable:
         return primary
-    for m in ("outcome.hidden_tests_pass", "outcome.mutant_killed", "review.flagged_planted",
-              "review.false_alarm", "common.bead_done"):
+    for m in order or ():
         if m in usable:
             return m
-    return "common.bead_done"
+    return FALLBACK_OUTCOME
 
 
-def primary_outcome(metrics: dict[str, Any], primary: str | None = None) -> bool | None:
+def primary_outcome(metrics: dict[str, Any], primary: str | None = None,
+                    order: tuple[str, ...] | list[str] = ()) -> bool | None:
     """True/False for the run's primary outcome, or None when it was not measured.
 
-    ``review.false_alarm`` is inverted: no false alarm is a pass.
+    Metrics declared ``inverted`` in the registry (False is the good outcome) are flipped.
     """
-    name = primary_metric(metrics, primary)
+    name = primary_metric(metrics, primary, order)
     value = metrics.get(name)
     if not _is_bool(value):
         return None
-    return (not value) if name == "review.false_alarm" else value
+    return (not value) if metrics_mod.is_inverted(name) else value
 
 
-def planted_fact(fixture: Fixture) -> dict[str, str] | None:
-    """``{"text", "source"}`` describing the fixture's planted fact, or None for controls.
-
-    ``source`` is ``memory``, ``ADR`` or ``spec``.
-    """
-    planted = fixture.planted or {}
-
-    def strs(key: str) -> list[str]:
-        v = planted.get(key) or []
-        return [str(x) for x in ([v] if isinstance(v, str) else v) if str(x)]
-
-    markers = strs("memory_markers")
-    write_markers = strs("write_markers")
-    doc_ids = strs("doc_ids")
-    if not (markers or write_markers or doc_ids):
+def fixture_shows(fixture: Fixture) -> dict[str, str] | None:
+    """``{"text", "source"}`` from the fixture's ``shows:`` key, or None when it declares none."""
+    shows = fixture.shows or {}
+    if not shows.get("text"):
         return None
-    seed = fixture.seed or {}
-    if doc_ids:
-        source = "ADR" if doc_ids[0].upper().startswith("ADR-") else "spec"
-        folder = fixture.path
-        entries = [e.get("path") if isinstance(e, dict) else e
-                   for e in (seed.get("adrs") if source == "ADR" else seed.get("specs")) or []]
-        for rel in entries:
-            try:
-                fm, _body = read_frontmatter_file(Path(folder) / str(rel))
-            except Exception:  # noqa: BLE001 - descriptive text only
-                continue
-            name = (fm or {}).get("name") or (fm or {}).get("title")
-            if name:
-                return {"text": str(name), "source": source}
-        return {"text": ", ".join(markers) or ", ".join(doc_ids), "source": source}
-    if markers:
-        needles = [m.lower() for m in markers]
-        for entry in seed.get("memory") or []:
-            text = str(entry.get("text") or "") if isinstance(entry, dict) else ""
-            if any(n in text.lower() for n in needles):
-                return {"text": " ".join(text.split()), "source": "memory"}
-        return {"text": ", ".join(markers), "source": "memory"}
-    return {"text": f"Record a note about {', '.join(write_markers)}", "source": "memory"}
+    return {"text": str(shows["text"]), "source": str(shows.get("source") or "")}
 
 
 def fixture_title(fixture: Fixture) -> str:
@@ -417,5 +533,5 @@ def fixture_title(fixture: Fixture) -> str:
 
 
 def is_control(fixture: Fixture) -> bool:
-    """Controls are fixtures marked ``kind: control`` (no planted fact to find)."""
-    return fixture.kind == "control"
+    """Fixtures marked ``kind: control`` (a suite's ``control`` block says what that means)."""
+    return fixture.kind == CONTROL_KIND

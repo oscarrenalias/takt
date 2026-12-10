@@ -5,3 +5,19 @@ headline_metrics:
   - common.bead_done
   - common.cost_usd
   - common.turns
+# A fixture's main result is its own `primary:` if set, else the first metric here that its runs produce.
+primary_outcome:
+  - outcome.hidden_tests_pass
+  - outcome.mutant_killed
+  - review.flagged_planted
+  - review.false_alarm
+panel_sections:
+  - result_line
+  - agent_report
+  - verdict_findings
+  - actions
+  - checks
+  - hidden_checks
+  - changes
+  - prompt
+  - artifacts

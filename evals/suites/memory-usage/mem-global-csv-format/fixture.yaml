@@ -28,6 +28,9 @@ beads:
 followups: false
 checks:
   hidden_tests: checks/test_hidden.py
+shows:
+  text: "The accounting system that imports our CSV exports requires ';' as the delimiter and dates formatted DD.MM.YYYY (for example 31.01.2025)."
+  source: "memory"
 planted:
   memory_markers: [";", "DD.MM.YYYY"]
 scorers: [memory.searched, memory.searched_before_edit, memory.found_planted, outcome.hidden_tests]
