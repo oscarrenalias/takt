@@ -91,7 +91,7 @@ code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace}
 .warn{background:var(--warn-bg);border-left:4px solid var(--warn-line);padding:8px 12px;margin:8px 0;font-weight:600}
 .cell{display:flex;align-items:center;gap:6px;white-space:nowrap}
 .n{color:var(--muted);font-size:12px}svg.bar{width:100px;height:12px}svg.bar .track{fill:var(--track)}svg.bar .fill{fill:var(--accent)}
-svg.bar .whisker{stroke:var(--fg);stroke-width:1.5}.better{color:var(--ok)}.worse{color:var(--bad)}.neutral{color:var(--na)}
+li.soft,.arrow.soft{opacity:.7}svg.bar .whisker{stroke:var(--fg);stroke-width:1.5}.better{color:var(--ok)}.worse{color:var(--bad)}.neutral{color:var(--na)}
 .delta{font-size:12px;font-weight:600}.heat td{text-align:center;background:rgb(59 91 140 / var(--a,0))}.heat td.nan{background:none;color:var(--na)}
 tr.differs th,tr.differs td{background:var(--hl)}
 table.sortable th.sortable{cursor:pointer}.meta{color:var(--muted)}
@@ -620,7 +620,7 @@ def _compare_table_html(rows: list[dict[str, Any]], explain: bool) -> str:
     for r in rows:
         help_ = (f'<span class="help" tabindex="0" title="{_e(r["explanation"])}">(?)</span>'
                  if explain and r["explanation"] else "")
-        arrow = (f'<span class="arrow {_e(r["tone"])}">{_e(r["arrow"])}</span>'
+        arrow = (f'<span class="arrow {_e(r["tone"])}{" soft" if r.get("soft") else ""}">{_e(r["arrow"])}</span>'
                  + (f' <span class="n">{_e(r["verdict"])}</span>' if r["verdict"] and r["arrow"] != "≈" else "")
                  if r["arrow"] else f'<span class="na">{NA}</span>')
         na_a = ' class="na"' if r["a"] == NA else ""
@@ -656,6 +656,8 @@ def _compare_answer_html(d: dict[str, Any]) -> str:
     items = []
     for x in d["answers"]:
         cls = {"better": "better", "worse": "worse"}.get(x["tone"], "")
+        if cls and x.get("soft"):
+            cls += " soft"
         items.append(f'<li class="{cls}">{_e(x["text"])}</li>' if cls else f"<li>{_e(x['text'])}</li>")
     body = "<ul>" + "".join(items) + "</ul>" if items else "<p><em>No headline results.</em></p>"
     return f'<section class="answer"><h2>The answer</h2>{body}</section>'

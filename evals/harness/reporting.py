@@ -1086,6 +1086,15 @@ def compare_label(s: dict[str, Any]) -> str:
     return " · ".join(p for p in parts if p)
 
 
+def compare_short_labels(sa: dict[str, Any], sb: dict[str, Any]) -> tuple[str, str]:
+    """Short title labels: the configuration name, or ``<configuration> (<short commit>)`` when the names are equal."""
+    na, nb = str(_cfg(sa).get("name") or "?"), str(_cfg(sb).get("name") or "?")
+    if na != nb:
+        return na, nb
+    return tuple(  # type: ignore[return-value]
+        f"{n} ({c})" if (c := _short_sha(x.get("takt_commit"))) != NA else n for n, x in ((na, sa), (nb, sb)))
+
+
 def _what_changed(sa: dict[str, Any], sb: dict[str, Any]) -> dict[str, Any]:
     """Which of configuration, guardrails, models, runner and takt commit differ, in one plain sentence."""
     ca, cb = _cfg(sa), _cfg(sb)
@@ -1166,17 +1175,39 @@ def _compare_cell(metric: str, agg: dict[str, Any] | None) -> str:
     return _count_text(agg) if agg.get("kind") == "bool" else _fmt_plain(metric, agg)
 
 
+def _confidence(metric: str, a: dict[str, Any] | None, b: dict[str, Any] | None) -> str:
+    """Lower-case confidence phrase for B versus A; empty when either side was not measured."""
+    if not (_usable_agg(a) and _usable_agg(b)):
+        return ""
+    assert a is not None and b is not None
+    if b.get("kind") == "bool":
+        return confidence_phrase({metric: b}, {metric: a}, [metric], b["n"], a["n"]).lower()
+    return _numeric_confidence(a, b)
+
+
+def _meaningful(conf: str) -> str:
+    """``""`` (not meaningful), ``"soft"`` (possible difference) or ``"clear"``; colour follows this, not the raw direction."""
+    if not conf or conf in (CONFIDENCE_NONE.lower(), CONFIDENCE_FEW.lower()):
+        return ""
+    return "soft" if conf.startswith("possible difference") else "clear"
+
+
 def _compare_row(metric: str, a: dict[str, Any] | None, b: dict[str, Any] | None) -> dict[str, Any]:
     arrow, tone = _arrow(metric, a, b)
+    strength = _meaningful(_confidence(metric, a, b)) if arrow and arrow != APPROX else ""
+    if arrow and arrow != APPROX and not strength and _usable_agg(a) and _usable_agg(b):
+        arrow, tone = APPROX, "neutral"  # a real-looking change that is not a meaningful difference
     if not arrow:
         verdict = ""
     elif arrow == APPROX:
         verdict = "no meaningful change"
     else:
         verdict = {"better": "better", "worse": "worse"}.get(tone, "")
+        if verdict and strength == "soft":
+            verdict = f"possibly {verdict}"
     return {"metric": metric, "label": metrics_mod.label(metric), "explanation": metrics_mod.explanation(metric),
             "a": _compare_cell(metric, a), "b": _compare_cell(metric, b), "arrow": arrow, "tone": tone,
-            "verdict": verdict, "a_agg": a, "b_agg": b}
+            "soft": strength == "soft", "verdict": verdict, "a_agg": a, "b_agg": b}
 
 
 def _numeric_confidence(a: dict[str, Any], b: dict[str, Any]) -> str:
@@ -1210,13 +1241,15 @@ def _compare_sentence(metric: str, a: dict[str, Any] | None, b: dict[str, Any] |
         text = f"{label} " + (value(b) if ub else "not measured in B")
     text += f" (was {value(a)})" if ua else " (not measured in A)"
     if not (ua and ub):
-        return {"metric": metric, "text": text + ".", "confidence": "", "tone": "neutral"}
+        return {"metric": metric, "text": text + ".", "confidence": "", "tone": "neutral", "soft": False}
     assert a is not None and b is not None
     if is_bool:
         conf = confidence_phrase({metric: b}, {metric: a}, [metric], b["n"], a["n"]).lower()
     else:
         conf = _numeric_confidence(a, b)
-    return {"metric": metric, "text": f"{text} \u2014 {conf}.", "confidence": conf, "tone": _tone(metric, a, b)}
+    strength = _meaningful(conf)
+    return {"metric": metric, "text": f"{text} \u2014 {conf}.", "confidence": conf,
+            "tone": _tone(metric, a, b) if strength else "neutral", "soft": strength == "soft"}
 
 
 def _compare_tasks(sa: dict[str, Any], sb: dict[str, Any], desc: Any, suite: str) -> list[dict[str, Any]]:
@@ -1266,9 +1299,10 @@ def build_compare_data(a: Path | str | dict[str, Any], b: Path | str | dict[str,
     others = sorted((m for m in set(ma) | set(mb) if m not in headline), key=lambda m: (metrics_mod.label(m), m))
     title = str(sb.get("suite_title") or sa.get("suite_title") or desc.title or suite)
     label_a, label_b = compare_label(sa), compare_label(sb)
+    short_a, short_b = compare_short_labels(sa, sb)
     diffs = {"a": _cfg(sa).get("guardrail_diff"), "b": _cfg(sb).get("guardrail_diff")}
     return {
-        "title": f"{title}: {label_a} vs {label_b}",
+        "title": f"{title}: {short_a} vs {short_b}",
         "suite": suite, "question": str(sb.get("suite_question") or sa.get("suite_question") or desc.question or ""),
         "label_a": label_a, "label_b": label_b,
         "warnings": _compare_warnings(sa, sb, changed),
