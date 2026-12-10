@@ -186,6 +186,12 @@ def apply_branch_patch(services, root_id: str, patch_path: Path) -> str | None:
 def final_diff(sandbox_root: Path, base_sha: str, root_id: str) -> str:
     """``git diff <base>..feature/<root lower>`` in the sandbox."""
     branch = f"feature/{root_id.lower()}"
+    exists = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],
+        cwd=Path(sandbox_root), text=True, capture_output=True, check=False,
+    )
+    if exists.returncode != 0:
+        return ""  # no feature branch yet (no bead started): nothing changed
     proc = subprocess.run(
         ["git", "diff", f"{base_sha}..{branch}"],
         cwd=Path(sandbox_root), text=True, capture_output=True, check=False,

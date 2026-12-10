@@ -173,6 +173,11 @@ def _context_inputs(ctx: RunContext) -> tuple[Path | None, Path | None]:
     base = Path(ctx.fixture.path) if getattr(ctx.fixture, "path", None) is not None else None
     if sandbox is None or not sandbox.is_dir() or base is None:
         return None, None
+    # The agent's work lives on the feature worktree, not the root checkout.
+    for bead in (ctx.beads or {}).values():
+        root = bead.get("feature_root_id") if isinstance(bead, dict) else None
+        if root and (sandbox / ".takt" / "worktrees" / root).is_dir():
+            return sandbox / ".takt" / "worktrees" / root, base
     return sandbox, base
 
 
