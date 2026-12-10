@@ -105,7 +105,7 @@ uv run python evals/report.py --compare <a>.json <b>.json --html-out cmp.html --
 
 The command prints a Markdown comparison and also writes `compare.html` next to B (or to `--html-out FILE`); `--open` opens the page. Both outputs are built from the same data and read top to bottom:
 
-1. **Title and question**: `<suite title>: <A label> vs <B label>`, where a label is `<configuration> · <date> · <model(s)> · commit <short sha>`, followed by the suite's question.
+1. **Title and question**: `<suite title>: <A> vs <B>`, where each side is its configuration name (`<configuration> (<short sha>)` when both names are equal); the full label `<configuration> · <date> · <model(s)> · commit <short sha>` is shown in the body. The title is followed by the suite's question.
 2. **Warnings** in plain words: different suites, different fixture sets (which tasks were added or removed), identical guardrail fingerprints ("nothing changed between these runs") and fewer than 5 runs per task.
 3. **What changed**: which of configuration, guardrails, model, runner and takt commit differ, for example "Guardrails changed; model, runner unchanged; takt commit 8eb4983 -> 1cbb00c", with each side's guardrail diff (versus the checked-in templates) in a collapsible block.
 4. **The answer**: one sentence per headline metric of the suite, for example "Got the correct result in 24 of 24 runs (was 16 of 25) — clear difference." The confidence phrase is the same one the run report uses (clear difference / possible difference / no meaningful difference / too few runs to tell).
