@@ -20,7 +20,6 @@ import shlex
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
-from agent_takt.traces import TraceStore  # noqa: F401  (public trace API re-export)
 from agent_takt.traces.models import EVENT_TOOL_CALL
 
 from ..models import RunContext
