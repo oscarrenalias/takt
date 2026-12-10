@@ -443,8 +443,12 @@ def build_worker_prompt(
     criteria_state: tuple[list[dict], list[dict]] | None = None,
     workspace_root: Path | None = None,
     main_root: Path | None = None,
+    templates_dir: str | None = None,
+    agent_types: list[str] | None = None,
 ) -> str:
-    guardrail_path, guardrail_text = load_guardrail_template(bead.agent_type, root=root)
+    guardrail_path, guardrail_text = load_guardrail_template(
+        bead.agent_type, root=root, templates_dir=templates_dir, agent_types=agent_types,
+    )
     linked_docs_block = render_linked_documents(
         bead, workspace_root if workspace_root is not None else root, main_root
     )
