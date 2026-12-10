@@ -93,11 +93,11 @@ These variables are set in `runner.py` via `_resolve_takt_cmd()`. For self-hosti
 
 ### Worker memory access pattern
 
-Agents read and write memory via `$TAKT_CMD memory ...` commands. The `memory` skill is included in `AGENT_SKILL_ALLOWLIST` for every worker agent type (planner, developer, tester, documentation, review, recovery, investigator, defect). At bead start, agents are expected to run:
+Agents read and write memory via `$TAKT_CMD memory ...` commands. The `memory` skill is included in `AGENT_SKILL_ALLOWLIST` for every worker agent type (planner, developer, tester, documentation, review, recovery, investigator, defect). As the mandatory first step of every bead (the Memory section is the first section of the developer, defect, tester, documentation and review guardrails), agents run all four searches:
 
 ```bash
 $TAKT_CMD memory search "<bead topic keywords>" --namespace global
-$TAKT_CMD memory search "<bead topic keywords>" --namespace feature:<feature_root_id>
+$TAKT_CMD memory search "<bead topic keywords>" --namespace "feature:$AGENT_TAKT_FEATURE_ROOT_ID"
 $TAKT_CMD spec search "<bead topic keywords>"
 $TAKT_CMD adr search "<bead topic keywords>"
 ```

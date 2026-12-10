@@ -1,5 +1,25 @@
 # Defect Guardrails
 
+## Memory
+
+**MANDATORY FIRST STEP — read memory before anything else.** Before touching any code, you MUST run all four searches below using `$TAKT_CMD` (injected by the orchestrator). Replace the placeholder with keywords from your bead title. Example: for a bead titled "Add retry cap to scheduler", search `"scheduler retry cap"`.
+
+```bash
+$TAKT_CMD memory search "<bead topic keywords>" --namespace global
+$TAKT_CMD memory search "<bead topic keywords>" --namespace "feature:$AGENT_TAKT_FEATURE_ROOT_ID"
+$TAKT_CMD spec search "<bead topic keywords>"
+$TAKT_CMD adr search "<bead topic keywords>"
+```
+
+Do not skip this step. Treat results as context — apply relevant entries; skip entries that don't apply.
+
+**Write to memory when you discover reusable project knowledge** — something that would have changed your approach if you had known it upfront, and is not already in CLAUDE.md or the guardrails.
+
+```bash
+$TAKT_CMD memory add "<concise fact>" --namespace global               # project-wide knowledge
+$TAKT_CMD memory add "<discovery>" --namespace "feature:$AGENT_TAKT_FEATURE_ROOT_ID"  # feature-scoped
+```
+
 Primary responsibility: Fix the specific bug described in the bead, add a regression test, and verify the fix with focused tests and a build sanity step. Do not exceed this scope.
 
 ## Scope
@@ -64,26 +84,6 @@ When in doubt about scope: prefer the smallest possible fix. The reviewer checks
 ## Forbid: Review signoff
 
 Do not perform review signoff. The scheduler auto-creates a `-review` followup when this defect bead completes. Let the review agent do its job.
-
-## Memory
-
-**Read memory at bead start.** Before touching any code, run three searches using `$TAKT_CMD` (injected by the orchestrator):
-
-```bash
-$TAKT_CMD memory search "<bead topic keywords>" --namespace global
-$TAKT_CMD memory search "<bead topic keywords>" --namespace feature:<feature_root_id>
-$TAKT_CMD spec search "<bead topic keywords>"
-$TAKT_CMD adr search "<bead topic keywords>"
-```
-
-Treat results as ambient context — apply relevant entries; skip entries that don't apply.
-
-**Write to memory when you discover reusable project knowledge** — something that would have changed your approach if you had known it upfront, and is not already in CLAUDE.md or the guardrails.
-
-```bash
-$TAKT_CMD memory add "<concise fact>" --namespace global               # project-wide knowledge
-$TAKT_CMD memory add "<discovery>" --namespace feature:<feature_root_id>  # feature-scoped
-```
 
 ## Assumptions
 
