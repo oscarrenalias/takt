@@ -6,10 +6,14 @@ internals. Importing it has no side effects.
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from typing import Any, Callable
 
 from agent_takt.cli.services import make_services
+from agent_takt.models import BEAD_DONE, BEAD_READY, HandoffSummary
+
+from evals.harness.models import Fixture
 
 TERMINAL_STATUSES: frozenset[str] = frozenset({"done", "blocked", "handed_off"})
 
@@ -99,3 +103,99 @@ def run_until_terminal(services, bead_ids: list[str], max_cycles: int = 10, max_
         beads = load()
     status = "ok" if all(b.status == "done" for b in beads) else "agent_blocked"
     return status, beads
+
+
+class AdapterError(RuntimeError):
+    """Raised when fixture seeding or git operations in the sandbox fail."""
+
+
+def _handoff_from_fixture(raw: dict[str, Any] | None, touched: list[str], changed: list[str]) -> HandoffSummary:
+    known = set(HandoffSummary.__dataclass_fields__)
+    data = {k: v for k, v in (raw or {}).items() if k in known}
+    if "summary" in (raw or {}) and not data.get("completed"):
+        data["completed"] = str(raw["summary"])
+    data.setdefault("verdict", "approved")
+    data.setdefault("touched_files", list(touched))
+    data.setdefault("changed_files", list(changed))
+    return HandoffSummary(**data)
+
+
+def create_fixture_beads(services, fixture: Fixture) -> dict[str, str]:
+    """Create seed beads (status done) then run beads (status ready).
+
+    Returns ``{alias: bead_id}``. The first bead in seed-then-run order is the
+    feature root; every other bead gets ``parent_id=<root>``. Dependencies are
+    translated from aliases to bead IDs.
+    """
+    storage = services[0]
+    seed_beads = list((fixture.seed or {}).get("beads") or [])
+    tree = [(b, True) for b in seed_beads] + [(b, False) for b in fixture.beads]
+    ids: dict[str, str] = {}
+    root_id: str | None = None
+    for spec, is_seed in tree:
+        alias = spec["alias"]
+        deps = []
+        for dep in spec.get("dependencies") or []:
+            if dep not in ids:
+                raise AdapterError(f"bead {alias!r}: unknown dependency alias {dep!r}")
+            deps.append(ids[dep])
+        touched = list(spec.get("touched_files") or [])
+        changed = list(spec.get("changed_files") or [])
+        bead = storage.create_bead(
+            title=spec["title"],
+            agent_type=spec["agent"],
+            description=spec.get("description") or "",
+            status=BEAD_DONE if is_seed else BEAD_READY,
+            bead_type=spec.get("type") or "task",
+            parent_id=root_id,
+            dependencies=deps,
+            acceptance_criteria=list(spec.get("criteria") or []),
+            linked_docs=list(spec.get("linked_docs") or []),
+            expected_files=list(spec.get("expected_files") or []),
+            expected_globs=list(spec.get("expected_globs") or []),
+            touched_files=touched,
+            changed_files=changed,
+        )
+        if is_seed:
+            bead.handoff_summary = _handoff_from_fixture(spec.get("handoff_summary"), touched, changed)
+            storage.save_bead(bead)
+        ids[alias] = bead.bead_id
+        if root_id is None:
+            root_id = bead.bead_id
+    return ids
+
+
+def apply_branch_patch(services, root_id: str, patch_path: Path) -> str | None:
+    """Create the feature worktree and commit ``patch_path`` on its branch.
+
+    Returns the commit SHA (or None if the patch changed nothing).
+    """
+    storage, scheduler = services[0], services[1]
+    root = storage.load_bead(root_id)
+    branch = root.execution_branch_name or storage.default_execution_branch_name(root_id)
+    worktree = scheduler.worktrees.ensure_worktree(root_id, branch)
+    proc = subprocess.run(
+        ["git", "apply", "--whitespace=nowarn", str(Path(patch_path).resolve())],
+        cwd=worktree, text=True, capture_output=True, check=False,
+    )
+    if proc.returncode != 0:
+        raise AdapterError(f"branch_patch failed to apply: {proc.stderr.strip() or proc.stdout.strip()}")
+    return scheduler.worktrees.commit_all(worktree, f"[eval] branch_patch for {root_id}")
+
+
+def final_diff(sandbox_root: Path, base_sha: str, root_id: str) -> str:
+    """``git diff <base>..feature/<root lower>`` in the sandbox."""
+    branch = f"feature/{root_id.lower()}"
+    proc = subprocess.run(
+        ["git", "diff", f"{base_sha}..{branch}"],
+        cwd=Path(sandbox_root), text=True, capture_output=True, check=False,
+    )
+    if proc.returncode != 0:
+        raise AdapterError(f"git diff failed: {proc.stderr.strip()}")
+    return proc.stdout
+
+
+def export_beads(services, ids) -> list[dict[str, Any]]:
+    """Bead JSON dicts for artifact collection."""
+    storage = services[0]
+    return [storage.load_bead(i).to_dict() for i in ids]
