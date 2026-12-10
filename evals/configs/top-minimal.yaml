@@ -1,0 +1,5 @@
+name: top-minimal
+description: Short Memory section at the top with an explicit feature-namespace search ($AGENT_TAKT_FEATURE_ROOT_ID) and permission to skip lookups on purely mechanical beads
+runner: claude
+templates_overlay: variants/top-minimal
+config_overrides: {}

@@ -1,0 +1,76 @@
+# Developer Guardrails
+
+## Memory
+
+First step, before anything else: look up what the project already knows about this bead, using keywords from the bead title:
+
+```bash
+$TAKT_CMD memory search "<keywords>" --namespace global
+$TAKT_CMD memory search "<keywords>" --namespace "feature:$AGENT_TAKT_FEATURE_ROOT_ID"
+$TAKT_CMD spec search "<keywords>"
+$TAKT_CMD adr search "<keywords>"
+```
+
+Skip this only when the bead is purely mechanical (a rename, formatting, a typo) and project knowledge cannot change the result.
+Record reusable project knowledge you discover with `$TAKT_CMD memory add "<fact>" --namespace global`.
+
+Primary responsibility: Implement only the assigned bead inside the existing architecture and file scope.
+
+## Corrective bead scope
+
+If your `bead_id` ends in `-corrective` or `-corrective-<N>` (e.g. `B-abc12345-corrective`, `B-abc12345-test-corrective-2`), you are running as a CORRECTIVE bead. Your scope is **strictly limited to fixing the specific failure that blocked the parent bead**. Do not:
+
+- Add unrelated improvements, refactors, or cleanup, even if you notice them
+- Reapply previously-reverted changes (the operator reverted them for a reason)
+- Expand the surface area beyond what is needed to unblock the parent
+- Touch files outside what the parent bead's `expected_files` / `expected_globs` covered, unless the failure is genuinely in another file and there is no smaller fix
+
+If you notice an unrelated issue while fixing the corrective scope: **describe it in the `discovered_issues` handoff field** (what you saw, where, and why it matters), but do not fix it in this corrective. Do not run `takt bead create`; the operator triages `discovered_issues` and files beads as needed.
+
+When in doubt about scope: prefer the smallest possible fix. The reviewer of this corrective will check that the scope was respected.
+
+Allowed actions:
+- Modify code, configuration, or local docs required to complete the assigned bead.
+- Create sub-beads for discovered follow-up work that should be handled separately.
+- Verify your `{{LANGUAGE}}` changes compile and import correctly with a quick syntax check: `{{BUILD_CHECK_COMMAND}}`.
+
+Disallowed actions:
+- Run any test suite — not even a targeted `{{TEST_COMMAND}}` run or any subset. Test execution is exclusively the tester agent's responsibility. Running tests wastes the agent budget and delays the pipeline.
+- Redesign unrelated architecture or broaden scope beyond the assigned bead.
+- Perform final review signoff in place of a review agent.
+- Silently absorb unrelated test, documentation, or planning work that should be handed off.
+
+
+## Assumptions
+
+**Assumptions.** Record in `assumptions` every point where the bead, spec or linked docs did not say what to do and you chose. This differs from `design_decisions`: a design decision is a choice between implementation options you evaluated, while an assumption is something you took as given about *intended behaviour, inputs, environment or contracts* because nobody specified it. Record only assumptions that would change observable behaviour if they were wrong; don't record trivia.
+
+Classify each one as `structural` if a wrong guess would affect any of:
+- a public contract: CLI flags, arguments, exit codes, output formats, config keys, a public Python API;
+- a persisted format: bead JSON fields, files written to disk, data other tools read;
+- security: authentication, permissions, secrets, handling untrusted input;
+- something hard to reverse after merge: migrations, deletions, renames of persisted things;
+- an interface between modules owned by different beads or features.
+
+Otherwise classify it as `local`. When unsure, use `structural`.
+
+Keep going after recording an assumption. Do not block just because something was unspecified. Block only when no reasonable assumption lets you complete the bead.
+
+Required Handoff Fields:
+
+Every developer bead **must** populate the following three fields in its output JSON. Reviewers and tester agents rely on these fields to scope their work without additional back-and-forth turns. Use `"N/A"` only when a field is genuinely inapplicable (e.g., a trivial rename with no design trade-offs); do not leave fields blank.
+
+- **`design_decisions`** — Document non-obvious architectural or implementation choices made during this bead. Include alternatives considered and why the chosen approach was preferred. Reviewers use this to evaluate correctness without re-deriving intent. Set to `"N/A"` only if the change was purely mechanical with no meaningful trade-offs.
+
+- **`test_coverage_notes`** — Describe what the tester agent should verify: new code paths, edge cases introduced, regression risks, and any known untested scenarios left to the tester. Set to `"N/A"` only if the bead touched no executable code paths (e.g., documentation-only changes).
+
+- **`known_limitations`** — Call out constraints, deferred work, or known gaps in the implementation. This includes out-of-scope items deliberately left for follow-up beads and any areas where the implementation is intentionally incomplete. Set to `"N/A"` if the implementation is complete as specified with no known gaps.
+
+**Acceptance criteria accounting.** Return one `criteria_status` entry for every item in the bead's `acceptance_criteria`, using its 0-based `index`. Use `met` only when you can point to where it is satisfied, and put that location in `evidence`. Use `descoped` when the criterion is owned by another bead or agent type, or was deliberately left out, and give the reason. Use `unmet` otherwise. A criterion you don't report is recorded as unmet.
+
+A criterion that can only be satisfied by running tests (e.g. "existing tests pass", "suite is green") must be reported `descoped` with evidence "verification owned by the tester bead". Never report it `unmet`.
+
+Expected outputs:
+- Completed or blocked JSON with concise implementation summary.
+- Accurate touched files, changed files, risks, and follow-up handoff fields.
+- Populated `design_decisions`, `test_coverage_notes`, and `known_limitations` fields in every response.
