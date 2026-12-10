@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import secrets
+import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from evals.harness import configs as configs_mod
-from evals.harness import execute, fixtures, history, reporting, sandbox
+from evals.harness import execute, fixtures, history, html_report, reporting, sandbox
 from evals.harness.models import Configuration, RunResult, RunSpec
 
 REPO_ROOT = configs_mod.REPO_ROOT
@@ -54,6 +55,10 @@ def build_report_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="report.py", description="Render an eval report or compare two history summaries.")
     p.add_argument("results_dir", nargs="?", help="results directory (evals/results/<eval-id>)")
     p.add_argument("--compare", nargs=2, metavar=("A", "B"), help="compare two history summary JSON files")
+    p.add_argument("--format", choices=["md", "html", "both"], default="both",
+                   help="report files to write into the results directory (default: both)")
+    p.add_argument("--open", action="store_true", dest="open_report", help="open report.html afterwards")
+    p.add_argument("--html-out", metavar="FILE", help="with --compare: also write an HTML comparison page to FILE")
     return p
 
 
@@ -226,11 +231,21 @@ def run_main(argv: list[str] | None = None) -> int:
     eval_json.write_text(json.dumps(info, indent=2), encoding="utf-8")
     report = reporting.render_report(eval_dir)
     (eval_dir / "report.md").write_text(report, encoding="utf-8")
+    (eval_dir / "report.html").write_text(html_report.render_report_html(eval_dir), encoding="utf-8")
     print(f"\nResults: {eval_dir}")
     if args.record:
         for path in history.write_summaries(eval_dir, HISTORY_DIR):
             print(f"recorded {path}")
     return 0
+
+
+def _open_in_browser(path: Path) -> None:
+    """Best-effort open with the platform opener; never raises."""
+    opener = "open" if sys.platform == "darwin" else "xdg-open"
+    try:
+        subprocess.Popen([opener, str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as exc:  # noqa: BLE001 - opening is a convenience only
+        print(f"warning: could not open {path}: {exc}", file=sys.stderr)
 
 
 def report_main(argv: list[str] | None = None) -> int:
@@ -239,13 +254,30 @@ def report_main(argv: list[str] | None = None) -> int:
     try:
         if args.compare:
             print(reporting.render_compare(args.compare[0], args.compare[1]), end="")
+            if args.html_out:
+                out = Path(args.html_out)
+                out.write_text(html_report.render_compare_html(args.compare[0], args.compare[1]), encoding="utf-8")
+                print(f"wrote {out}")
+                if args.open_report:
+                    _open_in_browser(out)
             return 0
         if not args.results_dir:
             parser.error("results_dir is required unless --compare is given")
         results_dir = Path(args.results_dir)
+        written: list[Path] = []
         text = reporting.render_report(results_dir)
-        (results_dir / "report.md").write_text(text, encoding="utf-8")
-        print(text, end="")
+        page = html_report.render_report_html(results_dir) if args.format in ("html", "both") else None
+        if args.format in ("md", "both"):
+            (results_dir / "report.md").write_text(text, encoding="utf-8")
+            written.append(results_dir / "report.md")
+            print(text, end="")
+        if page is not None:
+            (results_dir / "report.html").write_text(page, encoding="utf-8")
+            written.append(results_dir / "report.html")
+        for path in written:
+            print(f"wrote {path}")
+        if args.open_report and page is not None:
+            _open_in_browser(results_dir / "report.html")
         return 0
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
