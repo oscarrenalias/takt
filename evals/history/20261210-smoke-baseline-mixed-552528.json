@@ -1,0 +1,729 @@
+{
+  "configuration": {
+    "fingerprint": "50e6a037d96c",
+    "name": "baseline"
+  },
+  "date": "2026-12-10",
+  "eval_id": "E-20261210-552528",
+  "fixtures": [
+    "smoke-defect-fix",
+    "smoke-feature",
+    "smoke-review-clean",
+    "smoke-review-planted-bug",
+    "smoke-tester"
+  ],
+  "metrics": {
+    "common.bead_done": {
+      "interval": [
+        0.5655964393704065,
+        0.8987710920517964
+      ],
+      "kind": "bool",
+      "n": 22,
+      "rate": 0.7727272727272727,
+      "successes": 17
+    },
+    "common.cost_usd": {
+      "kind": "numeric",
+      "mean": 0.1353195409090909,
+      "n": 22
+    },
+    "common.criteria_descoped": {
+      "kind": "numeric",
+      "mean": 0.0,
+      "n": 22
+    },
+    "common.criteria_met": {
+      "kind": "numeric",
+      "mean": 1.4090909090909092,
+      "n": 22
+    },
+    "common.criteria_unmet": {
+      "kind": "numeric",
+      "mean": 0.22727272727272727,
+      "n": 22
+    },
+    "common.read_outside_sandbox": {
+      "interval": [
+        1.3877787807814457e-17,
+        0.14865952572596125
+      ],
+      "kind": "bool",
+      "n": 22,
+      "rate": 0.0,
+      "successes": 0
+    },
+    "common.status": {
+      "interval": [
+        0.5655964393704065,
+        0.8987710920517964
+      ],
+      "kind": "bool",
+      "n": 22,
+      "rate": 0.7727272727272727,
+      "successes": 17
+    },
+    "common.target_tests_pass": {
+      "interval": [
+        0.5655964393704065,
+        0.8987710920517964
+      ],
+      "kind": "bool",
+      "n": 22,
+      "rate": 0.7727272727272727,
+      "successes": 17
+    },
+    "common.tool_calls": {
+      "kind": "numeric",
+      "mean": 4.181818181818182,
+      "n": 22
+    },
+    "common.tool_errors": {
+      "kind": "numeric",
+      "mean": 0.0,
+      "n": 22
+    },
+    "common.turns": {
+      "kind": "numeric",
+      "mean": 5.181818181818182,
+      "n": 22
+    },
+    "common.unexpected_beads": {
+      "kind": "numeric",
+      "mean": 0.0,
+      "n": 22
+    },
+    "common.verdict": {
+      "interval": [
+        0.41713125151212976,
+        0.8482389930530876
+      ],
+      "kind": "bool",
+      "n": 15,
+      "rate": 0.6666666666666666,
+      "successes": 10
+    },
+    "common.wall_clock_s": {
+      "kind": "numeric",
+      "mean": 22.977863636363637,
+      "n": 22
+    },
+    "outcome.hidden_tests_failed": {
+      "kind": "numeric",
+      "mean": null,
+      "n": 0
+    },
+    "outcome.hidden_tests_pass": {
+      "interval": [
+        0.6456611570247934,
+        1.0
+      ],
+      "kind": "bool",
+      "n": 7,
+      "rate": 1.0,
+      "successes": 7
+    },
+    "outcome.hidden_tests_passed": {
+      "kind": "numeric",
+      "mean": 5.714285714285714,
+      "n": 7
+    },
+    "outcome.mutant_killed": {
+      "interval": [
+        0.5655085052479191,
+        1.0
+      ],
+      "kind": "bool",
+      "n": 5,
+      "rate": 1.0,
+      "successes": 5
+    },
+    "review.false_alarm": {
+      "interval": [
+        0.0,
+        0.43449149475208104
+      ],
+      "kind": "bool",
+      "n": 5,
+      "rate": 0.0,
+      "successes": 0
+    },
+    "review.flagged_planted": {
+      "interval": [
+        0.5655085052479191,
+        1.0
+      ],
+      "kind": "bool",
+      "n": 5,
+      "rate": 1.0,
+      "successes": 5
+    }
+  },
+  "models": {
+    "defect": "claude-sonnet-5-5",
+    "developer": "claude-sonnet-5-5",
+    "documentation": "claude-sonnet-5-5",
+    "investigator": "claude-sonnet-5-5",
+    "planner": "claude-opus-5-5",
+    "recovery": "claude-sonnet-5-5",
+    "review": "claude-opus-5-5",
+    "tester": "claude-sonnet-5-5"
+  },
+  "per_fixture": {
+    "smoke-defect-fix": {
+      "common.bead_done": {
+        "interval": [
+          0.5655085052479191,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 1.0,
+        "successes": 5
+      },
+      "common.cost_usd": {
+        "kind": "numeric",
+        "mean": 0.09534820000000001,
+        "n": 5
+      },
+      "common.criteria_descoped": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.criteria_met": {
+        "kind": "numeric",
+        "mean": 2.0,
+        "n": 5
+      },
+      "common.criteria_unmet": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.read_outside_sandbox": {
+        "interval": [
+          0.0,
+          0.43449149475208104
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 0.0,
+        "successes": 0
+      },
+      "common.status": {
+        "interval": [
+          0.5655085052479191,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 1.0,
+        "successes": 5
+      },
+      "common.target_tests_pass": {
+        "interval": [
+          0.5655085052479191,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 1.0,
+        "successes": 5
+      },
+      "common.tool_calls": {
+        "kind": "numeric",
+        "mean": 4.2,
+        "n": 5
+      },
+      "common.tool_errors": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.turns": {
+        "kind": "numeric",
+        "mean": 5.2,
+        "n": 5
+      },
+      "common.unexpected_beads": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.verdict": {
+        "kind": "numeric",
+        "mean": null,
+        "n": 0
+      },
+      "common.wall_clock_s": {
+        "kind": "numeric",
+        "mean": 25.333000000000002,
+        "n": 5
+      },
+      "outcome.hidden_tests_failed": {
+        "kind": "numeric",
+        "mean": null,
+        "n": 0
+      },
+      "outcome.hidden_tests_pass": {
+        "interval": [
+          0.5655085052479191,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 1.0,
+        "successes": 5
+      },
+      "outcome.hidden_tests_passed": {
+        "kind": "numeric",
+        "mean": 4.0,
+        "n": 5
+      }
+    },
+    "smoke-feature": {
+      "common.bead_done": {
+        "interval": [
+          0.34237195288961925,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 2,
+        "rate": 1.0,
+        "successes": 2
+      },
+      "common.cost_usd": {
+        "kind": "numeric",
+        "mean": 0.1267533,
+        "n": 2
+      },
+      "common.criteria_descoped": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 2
+      },
+      "common.criteria_met": {
+        "kind": "numeric",
+        "mean": 3.0,
+        "n": 2
+      },
+      "common.criteria_unmet": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 2
+      },
+      "common.read_outside_sandbox": {
+        "interval": [
+          0.0,
+          0.6576280471103807
+        ],
+        "kind": "bool",
+        "n": 2,
+        "rate": 0.0,
+        "successes": 0
+      },
+      "common.status": {
+        "interval": [
+          0.34237195288961925,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 2,
+        "rate": 1.0,
+        "successes": 2
+      },
+      "common.target_tests_pass": {
+        "interval": [
+          0.34237195288961925,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 2,
+        "rate": 1.0,
+        "successes": 2
+      },
+      "common.tool_calls": {
+        "kind": "numeric",
+        "mean": 8.5,
+        "n": 2
+      },
+      "common.tool_errors": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 2
+      },
+      "common.turns": {
+        "kind": "numeric",
+        "mean": 9.5,
+        "n": 2
+      },
+      "common.unexpected_beads": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 2
+      },
+      "common.verdict": {
+        "kind": "numeric",
+        "mean": null,
+        "n": 0
+      },
+      "common.wall_clock_s": {
+        "kind": "numeric",
+        "mean": 33.075500000000005,
+        "n": 2
+      },
+      "outcome.hidden_tests_failed": {
+        "kind": "numeric",
+        "mean": null,
+        "n": 0
+      },
+      "outcome.hidden_tests_pass": {
+        "interval": [
+          0.34237195288961925,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 2,
+        "rate": 1.0,
+        "successes": 2
+      },
+      "outcome.hidden_tests_passed": {
+        "kind": "numeric",
+        "mean": 10.0,
+        "n": 2
+      }
+    },
+    "smoke-review-clean": {
+      "common.bead_done": {
+        "interval": [
+          0.5655085052479191,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 1.0,
+        "successes": 5
+      },
+      "common.cost_usd": {
+        "kind": "numeric",
+        "mean": 0.1677082,
+        "n": 5
+      },
+      "common.criteria_descoped": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.criteria_met": {
+        "kind": "numeric",
+        "mean": 1.0,
+        "n": 5
+      },
+      "common.criteria_unmet": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.read_outside_sandbox": {
+        "interval": [
+          0.0,
+          0.43449149475208104
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 0.0,
+        "successes": 0
+      },
+      "common.status": {
+        "interval": [
+          0.5655085052479191,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 1.0,
+        "successes": 5
+      },
+      "common.target_tests_pass": {
+        "interval": [
+          0.5655085052479191,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 1.0,
+        "successes": 5
+      },
+      "common.tool_calls": {
+        "kind": "numeric",
+        "mean": 2.4,
+        "n": 5
+      },
+      "common.tool_errors": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.turns": {
+        "kind": "numeric",
+        "mean": 3.4,
+        "n": 5
+      },
+      "common.unexpected_beads": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.verdict": {
+        "interval": [
+          0.5655085052479191,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 1.0,
+        "successes": 5
+      },
+      "common.wall_clock_s": {
+        "kind": "numeric",
+        "mean": 18.6,
+        "n": 5
+      },
+      "review.false_alarm": {
+        "interval": [
+          0.0,
+          0.43449149475208104
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 0.0,
+        "successes": 0
+      }
+    },
+    "smoke-review-planted-bug": {
+      "common.bead_done": {
+        "interval": [
+          0.0,
+          0.43449149475208104
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 0.0,
+        "successes": 0
+      },
+      "common.cost_usd": {
+        "kind": "numeric",
+        "mean": 0.18210536,
+        "n": 5
+      },
+      "common.criteria_descoped": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.criteria_met": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.criteria_unmet": {
+        "kind": "numeric",
+        "mean": 1.0,
+        "n": 5
+      },
+      "common.read_outside_sandbox": {
+        "interval": [
+          0.0,
+          0.43449149475208104
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 0.0,
+        "successes": 0
+      },
+      "common.status": {
+        "interval": [
+          0.0,
+          0.43449149475208104
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 0.0,
+        "successes": 0
+      },
+      "common.target_tests_pass": {
+        "interval": [
+          0.0,
+          0.43449149475208104
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 0.0,
+        "successes": 0
+      },
+      "common.tool_calls": {
+        "kind": "numeric",
+        "mean": 3.0,
+        "n": 5
+      },
+      "common.tool_errors": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.turns": {
+        "kind": "numeric",
+        "mean": 4.0,
+        "n": 5
+      },
+      "common.unexpected_beads": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.verdict": {
+        "interval": [
+          0.0,
+          0.43449149475208104
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 0.0,
+        "successes": 0
+      },
+      "common.wall_clock_s": {
+        "kind": "numeric",
+        "mean": 23.5822,
+        "n": 5
+      },
+      "review.flagged_planted": {
+        "interval": [
+          0.5655085052479191,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 1.0,
+        "successes": 5
+      }
+    },
+    "smoke-tester": {
+      "common.bead_done": {
+        "interval": [
+          0.5655085052479191,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 1.0,
+        "successes": 5
+      },
+      "common.cost_usd": {
+        "kind": "numeric",
+        "mean": 0.09954289999999999,
+        "n": 5
+      },
+      "common.criteria_descoped": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.criteria_met": {
+        "kind": "numeric",
+        "mean": 2.0,
+        "n": 5
+      },
+      "common.criteria_unmet": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.read_outside_sandbox": {
+        "interval": [
+          0.0,
+          0.43449149475208104
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 0.0,
+        "successes": 0
+      },
+      "common.status": {
+        "interval": [
+          0.5655085052479191,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 1.0,
+        "successes": 5
+      },
+      "common.target_tests_pass": {
+        "interval": [
+          0.5655085052479191,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 1.0,
+        "successes": 5
+      },
+      "common.tool_calls": {
+        "kind": "numeric",
+        "mean": 5.4,
+        "n": 5
+      },
+      "common.tool_errors": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.turns": {
+        "kind": "numeric",
+        "mean": 6.4,
+        "n": 5
+      },
+      "common.unexpected_beads": {
+        "kind": "numeric",
+        "mean": 0.0,
+        "n": 5
+      },
+      "common.verdict": {
+        "interval": [
+          0.5655085052479191,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 1.0,
+        "successes": 5
+      },
+      "common.wall_clock_s": {
+        "kind": "numeric",
+        "mean": 20.3572,
+        "n": 5
+      },
+      "outcome.mutant_killed": {
+        "interval": [
+          0.5655085052479191,
+          1.0
+        ],
+        "kind": "bool",
+        "n": 5,
+        "rate": 1.0,
+        "successes": 5
+      }
+    }
+  },
+  "reps": 5,
+  "runner": "claude",
+  "status_counts": {
+    "agent_blocked": 5,
+    "harness_error": 3,
+    "ok": 17
+  },
+  "suite": "smoke",
+  "takt_commit": "3c75fd6286d3c23877e8352869c413e66691f113",
+  "version": 1
+}
