@@ -130,6 +130,33 @@ class SchedulerExecutionTests(OrchestratorTests):
         expected_worktree = self.storage.worktrees_dir / feature.bead_id
         self.assertEqual(expected_worktree, runner.last_workdir_by_bead[bead.bead_id])
 
+    def test_execution_env_memory_db_anchored_on_main_checkout_root(self) -> None:
+        """AGENT_MEMORY_DB must come from main_checkout_root, not storage.root."""
+        bead = self.storage.create_bead(
+            title="Dev work", agent_type="developer", description="work"
+        )
+        captured: dict[str, str] = {}
+
+        class CapturingRunner(FakeRunner):
+            def run_bead(self, bead, *, workdir, context_paths, execution_env=None, **kwargs):
+                captured.update(execution_env or {})
+                return super().run_bead(
+                    bead, workdir=workdir, context_paths=context_paths,
+                    execution_env=execution_env, **kwargs,
+                )
+
+        runner = CapturingRunner(results={bead.bead_id: AgentRunResult(outcome="completed", summary="done")})
+        scheduler = Scheduler(self.storage, runner, WorktreeManager(self.root, self.storage.worktrees_dir))
+        main_root = Path("/nonexistent-main-checkout")
+
+        with patch("agent_takt.scheduler.execution.main_checkout_root", return_value=main_root):
+            scheduler.run_once()
+
+        self.assertEqual(
+            str(main_root / ".takt" / "memory" / "memory.db"),
+            captured.get("AGENT_MEMORY_DB"),
+        )
+
     # ------------------------------------------------------------------
     # Agent invocation — result persistence
     # ------------------------------------------------------------------
