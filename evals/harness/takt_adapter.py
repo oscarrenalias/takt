@@ -210,6 +210,26 @@ def unexpected_bead_ids(services, expected_ids) -> list[str]:
     return sorted(b.bead_id for b in services[0].list_beads() if b.bead_id not in expected)
 
 
+DISCOVERED_LABEL = "discovered"
+
+
+def split_unexpected_beads(services, expected_ids) -> tuple[list[str], list[str]]:
+    """Partition unexpected beads into ``(discovered, other)`` IDs.
+
+    ``discovered`` beads are ``open`` and labelled ``discovered``: takt files these for
+    out-of-scope problems a worker reports and never schedules them. Anything else is a leak.
+    """
+    expected = set(expected_ids)
+    discovered: list[str] = []
+    other: list[str] = []
+    for b in services[0].list_beads():
+        if b.bead_id in expected:
+            continue
+        is_discovered = str(getattr(b.status, "value", b.status)) == "open" and DISCOVERED_LABEL in (b.labels or [])
+        (discovered if is_discovered else other).append(b.bead_id)
+    return sorted(discovered), sorted(other)
+
+
 def export_beads(services, ids) -> list[dict[str, Any]]:
     """Bead JSON dicts for artifact collection."""
     storage = services[0]

@@ -424,6 +424,27 @@ def test_unexpected_bead_makes_run_harness_error(tmp_path, fake_seeder, scripted
     assert list((Path(result.artifact_path) / "beads").glob("*.json"))  # artifacts still collected
 
 
+def test_discovered_issue_bead_is_not_a_harness_error(tmp_path, fake_seeder, scripted_runner_cls):
+    from agent_takt.models import AgentRunResult
+
+    def respond(bead):
+        r = ok_result_for(bead)
+        if bead.agent_type == "review":
+            r.discovered_issues = [{"title": "Flaky helper", "description": "seen", "agent_type": "developer",
+                                    "expected_files": []}]
+        return r
+
+    result = execute.run_one(
+        _spec("smoke-review-clean", tmp_path), runner=scripted_runner_cls(respond=respond), seeder=fake_seeder
+    )
+    assert result.status == "ok", result.error
+    assert result.metrics["common.discovered_issues"] == 1
+    assert result.metrics["common.unexpected_beads"] == 0
+    files = list((Path(result.artifact_path) / "beads" / "discovered").glob("*.json"))
+    assert len(files) == 1
+    assert json.loads(files[0].read_text())["title"] == "Flaky helper"
+
+
 def test_run_one_low_cycle_cap_times_out(tmp_path, fake_seeder, scripted_runner_cls):
     runner = scripted_runner_cls()
     result = execute.run_one(_spec("smoke-review-planted-bug", tmp_path, cycle_cap=0), runner=runner, seeder=fake_seeder)

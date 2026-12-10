@@ -392,6 +392,16 @@ def _read_handoffs(run_dir: Path | None) -> list[dict[str, Any]]:
                              "verdict": str(hs.get("verdict") or ""),
                              "block_reason": str(hs.get("block_reason") or ""),
                              "risks": "\n".join(str(x) for x in risks) if isinstance(risks, list) else str(risks or "")})
+        # Out-of-scope problems the agent reported (beads/discovered/): show their titles.
+        for path in sorted((run_dir / "beads" / "discovered").glob("*.json")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(data, dict):
+                handoffs.append({"bead_id": path.stem, "status": str(data.get("status") or ""),
+                                 "completed": f"Issue reported: {data.get('title') or path.stem}",
+                                 "verdict": "", "block_reason": "", "risks": str(data.get("description") or "")})
     return handoffs
 
 

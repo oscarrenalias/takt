@@ -67,7 +67,32 @@ def _allowed_roots(ctx: RunContext) -> list[Path]:
     return roots
 
 
+_HEREDOC_RE = re.compile(r"""<<-?[ \t]*(?:'([A-Za-z_][\w]*)'|"([A-Za-z_][\w]*)"|\\?([A-Za-z_][\w]*))""")
+# ``python -c '...'`` style inline code: the quoted program text is code, not an argument path.
+_INLINE_CODE_RE = re.compile(
+    r"""(\b(?:python[\d.]*|node|perl|ruby|php)\s+(?:-[A-Za-z]+\s+)*-[ceE]\s*)(?:'[^']*'|"(?:[^"\\]|\\.)*")"""
+)
+
+
+def _strip_heredoc_bodies(command: str) -> str:
+    """Drop heredoc bodies (``<<TAG`` .. terminating ``TAG`` line); the ``<<TAG`` line itself stays."""
+    lines = command.split("\n")
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        i += 1
+        tags = [next(g for g in m.groups() if g) for m in _HEREDOC_RE.finditer(line)]
+        for tag in tags:
+            while i < len(lines) and lines[i].strip() != tag:
+                i += 1
+            i += 1  # skip the terminator too
+    return "\n".join(out)
+
+
 def _command_paths(command: str) -> Iterable[str]:
+    command = _INLINE_CODE_RE.sub(lambda m: m.group(1), _strip_heredoc_bodies(command))
     for m in _ABS_PATH_RE.finditer(command):
         tok = m.group(1)
         if tok.startswith("//") or tok in ("/", "~/"):
@@ -261,6 +286,9 @@ COMMON_METRICS = [
     metric("common.unexpected_beads", "Unexpected beads",
            "Beads in the sandbox that the fixture did not define (a harness leak such as a corrective bead).",
            "count", LOWER_BETTER),
+    metric("common.discovered_issues", "Issues reported",
+           "Out-of-scope problems the agent reported; takt files them as open beads that are not run.",
+           "count", NEUTRAL),
 ]
 
 
@@ -290,4 +318,6 @@ def score_common(ctx: RunContext) -> dict[str, MetricValue]:
     metrics["common.read_outside_sandbox"] = None if codex else _read_outside_sandbox(ctx)
     unexpected = (ctx.telemetry or {}).get("unexpected_beads")
     metrics["common.unexpected_beads"] = len(unexpected) if isinstance(unexpected, list) else 0
+    discovered = (ctx.telemetry or {}).get("discovered_issues")
+    metrics["common.discovered_issues"] = len(discovered) if isinstance(discovered, list) else 0
     return metrics

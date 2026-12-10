@@ -133,7 +133,7 @@ def _run_metrics(fx: Fixture, desc: Any, cfg: dict[str, Any], rng: random.Random
             m[name] = ""
         elif name == "common.criteria_met":
             m[name] = 2
-        elif name in ("common.criteria_unmet", "common.criteria_descoped", "common.unexpected_beads"):
+        elif name in ("common.criteria_unmet", "common.criteria_descoped", "common.unexpected_beads", "common.discovered_issues"):
             m[name] = 0
         elif name == "common.target_tests_pass":
             m[name] = True

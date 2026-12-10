@@ -329,6 +329,22 @@ def test_read_outside_sandbox_for_bash_paths(sandbox_dir, tmp_path):
     assert common.score_common(ok)["common.read_outside_sandbox"] is False
 
 
+def test_read_outside_sandbox_ignores_heredoc_bodies_and_inline_code(sandbox_dir, tmp_path):
+    other = tmp_path / "elsewhere"
+    heredoc = (
+        "cat > invoicekit/report.py <<'EOF'\n"
+        "import os\nBASE = '/usr/local/share/data' + os.sep\nURL = \"/api/v1/items\"\nEOF"
+    )
+    assert common.score_common(ctx([bash(heredoc)], sandbox_path=sandbox_dir))["common.read_outside_sandbox"] is False
+    inline = f"python -c 'print(open(\"{other}/x\").read())'"
+    assert common.score_common(ctx([bash(inline)], sandbox_path=sandbox_dir))["common.read_outside_sandbox"] is False
+    # an argument path after a heredoc body is still scanned, as is a read before it
+    after = f"cat > a.py <<EOF\n/nope/x\nEOF\ncat {other}/y"
+    assert common.score_common(ctx([bash(after)], sandbox_path=sandbox_dir))["common.read_outside_sandbox"] is True
+    before = f"cat {other}/y <<-EOF\nbody\n\tEOF"
+    assert common.score_common(ctx([bash(before)], sandbox_path=sandbox_dir))["common.read_outside_sandbox"] is True
+
+
 def test_read_outside_sandbox_exclusions_and_symlink(sandbox_dir, tmp_path):
     cache = Path.home() / ".cache" / "agent-takt" / "models" / "m.onnx"
     assert common.score_common(ctx([call("Read", file_path=str(cache))], sandbox_path=sandbox_dir))["common.read_outside_sandbox"] is False
