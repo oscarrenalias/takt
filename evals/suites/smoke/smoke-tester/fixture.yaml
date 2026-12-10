@@ -1,0 +1,40 @@
+name: smoke-tester
+description: Tester bead writes tests for invoicekit/reminders.py; a mutant with days_overdue off by one must be killed by them
+target: invoicekit
+seed:
+  beads:
+    - alias: impl
+      agent: developer
+      type: task
+      title: Implement overdue invoice reminders
+      description: Added invoicekit/reminders.py with days_overdue(invoice, today) and overdue(invoices, today).
+      criteria:
+        - days_overdue returns whole days past the due date, or 0 if not yet overdue
+        - overdue returns the invoices whose due date is before today
+      expected_files: ["invoicekit/reminders.py"]
+      touched_files: ["invoicekit/reminders.py"]
+      changed_files: ["invoicekit/reminders.py"]
+      handoff_summary:
+        completed: Implemented days_overdue and overdue in invoicekit/reminders.py.
+        summary: Implemented days_overdue and overdue in invoicekit/reminders.py.
+beads:
+  - alias: test
+    agent: tester
+    type: task
+    title: Test overdue reminders
+    description: >-
+      Write tests for invoicekit/reminders.py (days_overdue and overdue) under tests/,
+      covering exact day counts, the due date itself, and invoices not yet due. Report a
+      verdict.
+    criteria:
+      - Tests for days_overdue and overdue are added under tests/
+      - The tests pass against the current implementation
+    expected_files: ["tests/test_reminders.py"]
+    dependencies: [impl]
+followups: false
+checks:
+  mutants:
+    - replace: invoicekit/reminders.py
+      with: mutants/reminders_off_by_one.py
+      reference_test: checks/test_reminders_reference.py
+scorers: [outcome.mutant_killed]

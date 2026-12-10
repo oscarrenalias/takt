@@ -199,3 +199,32 @@ def export_beads(services, ids) -> list[dict[str, Any]]:
     """Bead JSON dicts for artifact collection."""
     storage = services[0]
     return [storage.load_bead(i).to_dict() for i in ids]
+
+
+def apply_seed_patch(root: Path, patch_path: Path) -> None:
+    """Apply a unified diff to the (not yet committed) sandbox project tree."""
+    proc = subprocess.run(
+        ["git", "apply", "--whitespace=nowarn", str(Path(patch_path).resolve())],
+        cwd=Path(root), text=True, capture_output=True, check=False,
+    )
+    if proc.returncode != 0:
+        raise AdapterError(f"seed.patch failed to apply: {proc.stderr.strip() or proc.stdout.strip()}")
+
+
+def init_sandbox_repo(root: Path, message: str = "[eval] initial sandbox state") -> str:
+    """``git init`` the sandbox with a local harness identity; commit all and return the SHA."""
+    root = Path(root)
+
+    def git(*args: str) -> str:
+        proc = subprocess.run(["git", *args], cwd=root, text=True, capture_output=True, check=False)
+        if proc.returncode != 0:
+            raise AdapterError(f"git {' '.join(args)} failed: {proc.stderr.strip() or proc.stdout.strip()}")
+        return proc.stdout
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.name", "takt-eval-harness")
+    git("config", "user.email", "eval-harness@localhost")
+    git("config", "commit.gpgsign", "false")
+    git("add", "-A")
+    git("commit", "-q", "--no-verify", "-m", message)
+    return git("rev-parse", "HEAD").strip()
