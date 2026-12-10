@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from ._assets import packaged_templates_dir
+from .config import CommonConfig
 from .models import Bead, HandoffSummary
 
 BUILT_IN_AGENT_TYPES = ("planner", "developer", "tester", "documentation", "review", "recovery", "investigator", "defect")
@@ -220,12 +221,33 @@ def guardrail_template_path(
     return resolved_dir / f"{agent_type}.md"
 
 
+def apply_guardrail_placeholders(text: str, common_config: CommonConfig | None) -> str:
+    """Substitute ``{{LANGUAGE}}``, ``{{TEST_COMMAND}}`` and ``{{BUILD_CHECK_COMMAND}}``.
+
+    Values come from *common_config*; missing values fall back to neutral wording.
+    Text without placeholders (e.g. templates already substituted by ``takt init``)
+    is returned unchanged.
+    """
+    language = (common_config.language if common_config else None) or "code"
+    test_command = (common_config.test_command if common_config else None) or "the project test command"
+    build_check = (
+        (common_config.build_check_command if common_config else None)
+        or "the project's quick syntax or compile check"
+    )
+    return (
+        text.replace("{{LANGUAGE}}", language)
+        .replace("{{TEST_COMMAND}}", test_command)
+        .replace("{{BUILD_CHECK_COMMAND}}", build_check)
+    )
+
+
 def load_guardrail_template(
     agent_type: str,
     *,
     root: Path | None = None,
     templates_dir: str | None = None,
     agent_types: list[str] | None = None,
+    common_config: CommonConfig | None = None,
 ) -> tuple[Path, str]:
     path = guardrail_template_path(
         agent_type, root=root, templates_dir=templates_dir, agent_types=agent_types,
@@ -235,7 +257,8 @@ def load_guardrail_template(
             f"Missing guardrail template for built-in agent '{agent_type}' at {path}. "
             "Add the matching templates/agents/<agent_type>.md file before running this worker."
         )
-    return path, path.read_text(encoding="utf-8").strip()
+    text = path.read_text(encoding="utf-8").strip()
+    return path, apply_guardrail_placeholders(text, common_config)
 
 
 def _render_dep_assumptions(agent_type: str, dep_handoffs: list) -> list[str]:
@@ -445,9 +468,11 @@ def build_worker_prompt(
     main_root: Path | None = None,
     templates_dir: str | None = None,
     agent_types: list[str] | None = None,
+    common_config: CommonConfig | None = None,
 ) -> str:
     guardrail_path, guardrail_text = load_guardrail_template(
         bead.agent_type, root=root, templates_dir=templates_dir, agent_types=agent_types,
+        common_config=common_config,
     )
     linked_docs_block = render_linked_documents(
         bead, workspace_root if workspace_root is not None else root, main_root

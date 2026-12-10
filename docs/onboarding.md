@@ -191,6 +191,8 @@ The `.takt/config.yaml` produced by `generate_config_yaml` reflects your prompt 
 common:
   default_runner: claude         # from "Runner backend" prompt
   test_command: pytest           # from "Test command" prompt
+  language: "Python"            # from "Language" prompt
+  build_check_command: "python -m py_compile"  # from "Build check command" prompt
   # max_workers is a CLI flag: takt run --max-workers 1
   # memory_cache_dir: /path/to/model-cache   # optional; defaults to ~/.cache/agent-takt/models
 

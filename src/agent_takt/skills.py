@@ -171,6 +171,7 @@ def prepare_isolated_execution_root(
                 root=catalog_repo_root,
                 templates_dir=config.templates_dir,
                 agent_types=config.agent_types,
+                common_config=config.common,
             )
             (exec_root / "CLAUDE.md").write_text(guardrail_text + "\n", encoding="utf-8")
         except FileNotFoundError:
