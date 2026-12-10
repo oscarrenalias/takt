@@ -569,6 +569,7 @@ class CodexAgentRunner(AgentRunner):
         prompt = build_worker_prompt(
             bead, context_paths, workdir, dep_handoffs=dep_handoffs, criteria_state=criteria_state,
             workspace_root=workdir, main_root=_main_checkout_root(workdir),
+            templates_dir=self.config.templates_dir, agent_types=self.config.agent_types,
         )
         prompt_chars = len(prompt)
         prompt_lines = prompt.count("\n") + 1
@@ -935,6 +936,7 @@ class ClaudeCodeAgentRunner(AgentRunner):
         prompt = build_worker_prompt(
             bead, context_paths, workdir, dep_handoffs=dep_handoffs, criteria_state=criteria_state,
             workspace_root=workdir, main_root=_main_checkout_root(workdir),
+            templates_dir=self.config.templates_dir, agent_types=self.config.agent_types,
         )
         prompt_chars = len(prompt)
         prompt_lines = prompt.count("\n") + 1
