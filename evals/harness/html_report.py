@@ -37,13 +37,13 @@ main{max-width:1280px;margin:0 auto}
 h1{font-size:28px;margin:0 0 6px;line-height:1.2}h2{font-size:19px;margin:40px 0 10px}h3{font-size:16px;margin:20px 0 6px}h4{font-size:13px;margin:14px 0 4px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .question{font-size:22px;line-height:1.35;margin:4px 0 24px;max-width:50em}
 .answer{border:1px solid var(--line);border-left:5px solid var(--accent);background:var(--card);border-radius:8px;padding:6px 20px 10px}
-.answer h2{margin:12px 0 6px}.answer ul{margin:0;padding-left:20px}.answer li{margin:8px 0}
+.answer h2{margin:12px 0 6px}.answer ul{margin:0;padding-left:20px}.answer li{margin:10px 0}
 .conf{display:inline-block;margin-left:6px;padding:0 10px;border-radius:10px;border:1px solid var(--accent);color:var(--accent);font-size:13px;font-weight:600;white-space:nowrap}
 .conf.few{border-color:var(--na);color:var(--na)}
 table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid var(--line);padding:6px 12px;text-align:left;vertical-align:top}
 th{background:var(--card);font-weight:600}
 .score td,.score th{vertical-align:middle}.score td.lown{color:var(--na)}
-.pct{color:var(--muted);font-size:13px;margin-left:4px}.arrow{font-size:12px;margin-left:6px;font-weight:700}.arrow.better{color:var(--ok)}.arrow.worse{color:var(--bad)}
+.pct{color:var(--muted);font-size:13px;margin-left:4px}.arrow{font-size:12px;margin-left:6px;font-weight:700}.arrow.better{color:var(--ok)}.arrow.worse{color:var(--bad)}.arrow.neutral{color:var(--na);font-weight:400}
 .help{cursor:help;color:var(--muted);font-weight:400;font-size:12px;margin-left:4px}
 details{border:1px solid var(--line);border-radius:6px;margin:8px 0;padding:4px 12px}summary{cursor:pointer;font-weight:600;padding:2px 0}
 details.how{margin-top:16px}details.how p{margin:6px 0}
@@ -51,8 +51,12 @@ details.how{margin-top:16px}details.how p{margin:6px 0}
 .matrix-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
 table.matrix{margin:0;width:100%;border-collapse:separate;border-spacing:0}
 table.matrix th,table.matrix td{border-width:0 0 1px 0;border-right:1px solid var(--line)}
-table.matrix thead th{position:sticky;top:0;background:var(--card);font-size:14px}
-table.matrix .cfgdesc{font-weight:400;color:var(--muted);font-size:12.5px;margin-top:2px;max-width:24em}
+table.matrix thead th{background:var(--card);font-size:14px}
+table.matrix th.spanhdr{text-align:center;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+table.matrix .cfgdesc{font-weight:400;color:var(--fg);font-size:14px;margin-top:3px;max-width:26em}
+.axis{font-weight:400;color:var(--muted);font-size:13px;margin-top:2px}
+.sqmean{font-size:14px;margin-top:6px;color:var(--fg)}.legend{margin:4px 0 8px;font-size:14px;color:var(--muted)}.swatch{display:inline-block;width:14px;height:14px;border:1px solid var(--line);background:var(--hl);vertical-align:-2px;margin-right:4px}
+.note{font-size:14px;color:var(--muted);margin:6px 0}.controls{margin:10px 0 0;font-size:15px}
 table.matrix th.fxname{min-width:260px;max-width:340px;background:var(--bg);font-weight:400}
 table.matrix td.cellc{min-width:190px}
 tr.fx{cursor:pointer}tr.fx:hover th,tr.fx:hover td{background:var(--card)}tr.fx.differs th,tr.fx.differs td{background:var(--hl)}
@@ -66,13 +70,16 @@ tr.fx.open th,tr.fx.open td{border-bottom-color:transparent}
 .sq.na{background:var(--card);color:var(--na);border-color:var(--line)}
 .badges{display:flex;flex-wrap:wrap;gap:6px;font-size:12.5px}.badge{padding:0 8px;border-radius:9px;border:1px solid var(--line);color:var(--muted)}
 .cost{font-size:12.5px;color:var(--muted);margin-top:4px}
-.panel{position:sticky;left:0;max-width:calc(100vw - 48px);padding:14px 8px 18px;background:var(--bg)}
-.cols{display:flex;gap:14px;align-items:flex-start}.col{flex:1 1 0;min-width:300px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--bg);overflow:hidden}
+.panel{position:sticky;left:0;width:min(1230px,calc(100vw - 50px));padding:14px 8px 18px;background:var(--bg)}
+.cols{display:grid;grid-template-columns:repeat(var(--n,3),minmax(320px,1fr));gap:14px;align-items:start;overflow-x:auto;padding-bottom:6px}.col{min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--bg);overflow-wrap:anywhere}
 .col h3{margin:0 0 6px}.repsel{display:flex;gap:6px;margin-bottom:8px}.repbtn{font:inherit;font-size:13px;padding:1px 10px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);cursor:pointer}
-.repbtn.active{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.repbtn.active{background:var(--accent);color:var(--bg);border-color:var(--accent)}.repbtn .mk{margin-left:4px;font-weight:700}
+.repbtn .mk.ok{color:var(--ok)}.repbtn .mk.bad{color:var(--bad)}.repbtn .mk.na{color:var(--na)}.repbtn.active .mk{background:var(--bg);border-radius:8px;padding:0 4px}
+.runsum{margin:0 0 6px;font-weight:600}.runsum .mk{font-weight:700}.runsum .mk.ok{color:var(--ok)}.runsum .mk.bad{color:var(--bad)}.runsum .mk.na{color:var(--na)}
+.support{font-size:13.5px;color:var(--muted);margin-top:2px}
 .rep h4:first-child{margin-top:2px}.rep p{margin:4px 0}.rep ul,.rep ol{margin:4px 0;padding-left:20px}
 pre{margin:4px 0;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:6px;overflow:auto;max-height:340px;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
-pre.diff{white-space:pre}pre.diff span{display:block}pre.diff .add{background:var(--add-bg)}pre.diff .del{background:var(--del-bg)}pre.diff .hunk{color:var(--accent)}
+pre.diff{white-space:pre-wrap}pre.diff span{display:block}pre.diff .add{background:var(--add-bg)}pre.diff .del{background:var(--del-bg)}pre.diff .hunk{color:var(--accent)}
 code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace}
 .pass{color:var(--ok);font-weight:700}.fail{color:var(--bad);font-weight:700}.muted,.na{color:var(--na)}
 .planted-yes{color:var(--ok);font-weight:600}.planted-no{color:var(--muted)}
@@ -114,7 +121,7 @@ document.addEventListener('click',function(ev){
  if(t.closest('a,summary,details,pre,button'))return;
  var sq=t.closest('.sq');var row=t.closest('tr.fx');
  if(!row)return;
- toggle(row);
+ toggle(row,sq?true:undefined);
  if(sq){var p=panelFor(row),c=sq.getAttribute('data-config');
   var col=p&&p.querySelector('.col[data-config="'+c+'"]');if(col)selectRep(col,sq.getAttribute('data-rep'));}
 });
@@ -253,7 +260,7 @@ def _sq(ok: bool | None, status: str, rep: int, config: str, label: str) -> str:
     else:
         cls, ch, what = "na", "·", "not measured"
     return (f'<span class="sq {cls}" data-config="{_e(config)}" data-rep="{rep}" role="img" '
-            f'aria-label="Rep {rep}: {_e(what)}" title="Rep {rep}: {_e(what)}">{ch}</span>')
+            f'aria-label="Run {rep}: {_e(what)}" title="Run {rep}: {_e(what)} (click to open this run)">{ch}</span>')
 
 
 def _ratio(x: tuple[int, int] | None) -> str:
@@ -290,6 +297,11 @@ def _rep_html(d: dict[str, Any], results_dir: Path, hidden: bool) -> str:
     out = [f'<div class="rep" data-rep="{d["rep"]}"{" hidden" if hidden else ""}>']
     if d["status"] == "harness_error":
         out.append(f'<p class="warn">Harness error: {_e(" ".join(str(d["error"] or NA).split())[:300])}</p>')
+    sm = d["summary"]
+    cls = {"✓": "ok", "✗": "bad"}.get(sm["mark"], "na")
+    line = d["summary_line"]
+    head, _, tail = line.partition(f" {sm['mark']} ")
+    out.append(f'<p class="runsum">{_e(head)} <span class="mk {cls}">{_e(sm["mark"])}</span> {_e(tail)}</p>')
     out.append("<h4>What the agent reported</h4>")
     if d["handoffs"]:
         for h in d["handoffs"]:
@@ -363,16 +375,16 @@ def _panel_html(view: dict[str, Any], row: dict[str, Any], rows_detail: dict[str
     cols = []
     for cfg in view["configs"]:
         reps = rows_detail.get(cfg["name"], [])
-        first_bad = next((i for i, d in enumerate(reps) if d["ok"] is False), 0)
         sel = "".join(
-            f'<button type="button" class="repbtn{" active" if i == first_bad else ""}" data-rep="{d["rep"]}">Rep {d["rep"]}</button>'
+            f'<button type="button" class="repbtn{" active" if i == 0 else ""}" data-rep="{d["rep"]}">Run {d["rep"]} '
+            f'<span class="mk {({"✓": "ok", "✗": "bad"}).get(d["summary"]["mark"], "na")}">{_e(d["summary"]["mark"])}</span></button>'
             for i, d in enumerate(reps))
-        body = "".join(_rep_html(d, results_dir, i != first_bad) for i, d in enumerate(reps)) or '<p class="muted">no runs</p>'
+        body = "".join(_rep_html(d, results_dir, i != 0) for i, d in enumerate(reps)) or '<p class="muted">no runs</p>'
         base = ' <span class="badge">baseline</span>' if cfg["is_baseline"] else ""
         cols.append(f'<div class="col" data-config="{_e(cfg["name"])}"><h3>{_e(cfg["name"])}{base}</h3>'
                     f'<div class="repsel">{sel}</div>{body}</div>')
     return (f'<tr class="panel-row" id="{panel_id}" hidden><td colspan="{colspan}"><div class="panel">'
-            f'<div class="cols">{"".join(cols)}</div></div></td></tr>')
+            f'<div class="cols" style="--n:{len(view["configs"])}">{"".join(cols)}</div></div></td></tr>')
 
 
 def _answer_html(view: dict[str, Any]) -> str:
@@ -382,18 +394,26 @@ def _answer_html(view: dict[str, Any]) -> str:
         if a["confidence"]:
             few = " few" if a["confidence"].startswith("Too few") else ""
             conf = f' <span class="conf{few}">{_e(a["confidence"])}</span>'
-        items.append(f"<li>{_e(a['text'])}{conf}</li>")
+        support = f'<div class="support">{_e(a["support"])}</div>' if a.get("support") else ""
+        items.append(f"<li>{_e(a['text'])}{conf}{support}</li>")
     body = "<ul>" + "".join(items) + "</ul>" if items else "<p><em>No runs.</em></p>"
-    return f'<section class="answer"><h2>The answer</h2>{body}</section>'
+    controls = view.get("controls")
+    if controls and controls["text"]:
+        body += f'<p class="controls">{_e(controls["text"])}</p>'
+    intro = ('<p class="note">Each line compares one prompt variant with the baseline.</p>'
+             if len(view["configs"]) > 1 else "")
+    return f'<section class="answer"><h2>The answer</h2>{intro}{body}</section>'
 
 
 HOW_TO_READ = (
-    "Each row of the main table is one task (a fixture); each column is one configuration, meaning one version of the agent guardrails.",
-    "The squares in a cell are the repetitions of that task: a green check means the task's main outcome was achieved, a red cross means it was not, and a grey dot means it could not be measured.",
-    "The small badges count how many repetitions looked things up and found the planted fact; a task tagged control has no planted fact, so looking things up there is not expected.",
-    "Rows shaded yellow are ones where the configurations disagree. Use the filters to show only those rows or only the rows with failures.",
-    "Click a row, or one of its squares, to open a side-by-side comparison of every configuration for that task, with a Rep selector per column.",
-    "'What changed' under a configuration name shows how its guardrails differ from the checked-in ones.",
+    "Each row of the main table is one task (a fixture). Each column is one prompt variant: a version of the agent guardrails, compared against the baseline.",
+    "A run is one attempt by an agent at one task with one variant. Each task is run several times per variant, so a cell shows one square per run (Run 1, Run 2, ...).",
+    "A green check square means the run got the task's main result (the row says which: for example the correct result, or for control tasks that the task was completed). A red cross means it did not, and a grey dot means it could not be measured.",
+    "The small badges count how many runs looked things up and found the planted fact. A task tagged control has no planted fact, so looking things up there is not expected; control tasks are left out of the lookup rates and summarised separately.",
+    "Rows shaded yellow are ones where the variants disagree by at least a third of the runs (for example 3 of 3 against 2 of 3). Use the filters to show only those rows or only the rows with failures.",
+    "Click a row, or one of its squares, to open a side-by-side comparison of every variant for that task; a square opens that run. Each column has a Run selector, with Run 1 shown first.",
+    "In the scoreboard an arrow appears only when a variant differs from baseline by at least 10 percentage points (rates) or 10% (cost and counts); otherwise it shows ≈. Green is better, red is worse.",
+    "'What changed' under a variant name shows how its guardrails differ from the checked-in ones.",
 )
 
 
@@ -412,8 +432,10 @@ def _scoreboard_html(view: dict[str, Any]) -> str:
         base = ' <span class="badge">baseline</span>' if row["is_baseline"] else ""
         rows.append(f'<tr><th scope="row">{_e(row["config"])}{base}'
                     f'<div class="n">{row["runs"]} runs</div></th>{"".join(cells)}</tr>')
-    return (f'<table class="score"><thead><tr><th>Configuration</th>{head}</tr></thead>'
-            f'<tbody>{"".join(rows)}</tbody></table>')
+    return (f'<table class="score"><thead><tr><th>Prompt variant</th>{head}</tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table>'
+            '<p class="note">Rates cover tasks with a planted fact; control tasks are summarised separately. '
+            'Cost and turns cover all runs. ≈ = no meaningful change versus baseline (under 10 points or 10%).</p>')
 
 
 def _matrix_html(view: dict[str, Any], results_dir: Path, sid: str) -> str:
@@ -462,13 +484,15 @@ def _matrix_html(view: dict[str, Any], results_dir: Path, sid: str) -> str:
         body.append(
             f'<tr class="{cls}" data-panel="{pid}" data-differs="{int(row["differs"])}" '
             f'data-fail="{int(row["has_failure"])}"><th scope="row" class="fxname"><b>{_e(row["title"])}</b>{control}'
-            f'{desc}{planted}<div class="n">Square = {_e(row["primary_label"].lower())}</div></th>{"".join(cells)}</tr>')
+            f'{desc}{planted}<div class="sqmean">{_e(row["square_meaning"])}</div></th>{"".join(cells)}</tr>')
         detail: dict[str, list[dict[str, Any]]] = {}
         fx = view["fixtures"].get(row["name"])
         for r in sorted((r for r in view["runs"] if r.fixture == row["name"]), key=lambda r: r.rep):
             detail.setdefault(r.config_name, []).append(build_run_detail(results_dir, r, fx))
         body.append(_panel_html(view, row, detail, results_dir, pid, colspan))
-    return (f'<div class="matrix-wrap"><table class="matrix"><thead><tr><th scope="col">Task</th>{"".join(head)}</tr>'
+    top = (f'<tr><th scope="col" rowspan="2">Task<div class="axis">rows = tasks (fixtures)</div></th>'
+           f'<th scope="colgroup" colspan="{len(cfgs)}" class="spanhdr">Prompt variants (columns)</th></tr>')
+    return (f'<div class="matrix-wrap"><table class="matrix"><thead>{top}<tr>{"".join(head)}</tr>'
             f'{changes_row}</thead><tbody>{"".join(body)}</tbody></table></div>')
 
 
@@ -519,8 +543,10 @@ def render_report_html(results_dir: Path | str, suites_dir: Path | str | None = 
                     + "".join(f"<p>{_e(t)}</p>" for t in HOW_TO_READ) + "</details>")
         body.append("<h2>Scoreboard</h2>" + _scoreboard_html(view))
         body.append('<h2>Results by task</h2><div class="filters">'
-                    '<label><input type="checkbox" id="f-differ"> Only rows where configurations differ</label>'
+                    '<label><input type="checkbox" id="f-differ"> Only rows where variants differ</label>'
                     '<label><input type="checkbox" id="f-fail"> Only failures</label></div>')
+        body.append('<p class="legend"><span class="swatch"></span>Shaded row = the variants differ: their pass rates for '
+                    'the row\'s main result are at least a third of the runs apart (for example 3 of 3 against 2 of 3).</p>')
         body.append(_matrix_html(view, results_dir, sid))
         body.append("</section>")
     body.append(_technical_html(data, results_dir))

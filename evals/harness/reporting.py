@@ -483,53 +483,68 @@ def _change_text(a: float | None, b: float | None) -> str:
     return f" ({(b - a) / a * 100:+.0f}%)"
 
 
+ALL_RUN_METRICS = frozenset({COST, TURNS})  # cost-like metrics cover every run, controls included
+PRIMARY_PREFERENCE = ("outcome.hidden_tests_pass", "outcome.mutant_killed", "review.flagged_planted", BEAD_DONE)
+RATE_ARROW_MIN = 0.10  # scoreboard arrow: at least 10 percentage points for rates
+REL_ARROW_MIN = 0.10  # ... or 10% relative for money and numbers
+DIFFER_MIN = 1 / 3  # matrix row highlight: pass rates at least a third of runs apart
+EPS = 1e-9
+APPROX = "≈"
+
+
+def _primary_result(headline: list[str], cfg_agg: dict[str, dict[str, Any]]) -> str | None:
+    """The headline metric the answer leads with: the primary-outcome metric, else the first yes/no one."""
+    usable = [m for m in headline if _usable_agg(cfg_agg.get(m))]
+    for m in PRIMARY_PREFERENCE:
+        if m in usable:
+            return m
+    return next((m for m in usable if (cfg_agg[m] or {}).get("kind") == "bool"), usable[0] if usable else None)
+
+
+def _vs(metric: str, a: dict[str, Any], b: dict[str, Any] | None, base_label: str = "") -> str:
+    text = _fmt_plain(metric, a)
+    if b is not None and _usable_agg(b):
+        text += f" vs {_fmt_plain(metric, b)}{base_label}"
+        if a.get("kind") != "bool":
+            text += _change_text(_value(b), _value(a))
+    return text
+
+
 def _sentence(config: str, metrics: list[str], cfg_agg: dict[str, dict[str, Any]],
-              base_agg: dict[str, dict[str, Any]] | None, noun: str) -> str:
-    """One plain sentence for a configuration, optionally comparing to the baseline."""
-    bools: list[str] = []
-    others: list[str] = []
-    first = True
+              base_agg: dict[str, dict[str, Any]] | None, noun: str = "runs") -> tuple[str, str]:
+    """``(lead, support)`` for one variant: the primary result first, other metrics as supporting facts."""
+    primary = _primary_result(metrics, cfg_agg)
+    if primary is None:
+        return f"{config}: no usable results.", ""
+    a = cfg_agg[primary]
+    b = base_agg.get(primary) if base_agg is not None else None
+    have_base = b is not None and _usable_agg(b)
+    if a["kind"] == "bool":
+        lead = f"{config}: agents {metrics_mod.phrase(primary)} in {a['successes']} of {a['n']} {noun}"
+        if have_base:
+            lead += f" vs {b['successes']} of {b['n']} for baseline"  # type: ignore[index]
+    else:
+        lead = f"{config}: {metrics_mod.label(primary)} {_vs(primary, a, b if have_base else None)}"
+    support = []
     for m in metrics:
-        a = cfg_agg.get(m)
-        if not _usable_agg(a):
+        if m == primary or not _usable_agg(cfg_agg.get(m)):
             continue
-        assert a is not None
-        b = base_agg.get(m) if base_agg is not None else None
-        if a["kind"] == "bool":
-            text = f"{metrics_mod.phrase(m)} in {a['successes']} of {a['n']}"
-            if first:
-                text += f" {noun}"
-            if base_agg is not None and _usable_agg(b):
-                assert b is not None
-                text += f" (baseline {b['successes']} of {b['n']})" if b["kind"] == "bool" else ""
-            bools.append(text)
-            first = False
-        else:
-            lab = metrics_mod.label(m)
-            val = _fmt_plain(m, a)
-            if base_agg is not None and _usable_agg(b):
-                assert b is not None
-                others.append(f"{lab} {val} vs {_fmt_plain(m, b)}{_change_text(_value(b), _value(a))}.")
-            else:
-                others.append(f"{lab} {val}.")
-    parts = []
-    if bools:
-        joined = bools[0] if len(bools) == 1 else ", ".join(bools[:-1]) + " and " + bools[-1]
-        parts.append(f"agents {joined}.")
-    parts += others
-    return f"{config}: " + " ".join(parts) if parts else f"{config}: no usable results."
+        am = cfg_agg[m]
+        lab = metrics_mod.label(m) + (" (all runs)" if m in ALL_RUN_METRICS else "")
+        support.append(f"{lab} {_vs(m, am, base_agg.get(m) if base_agg is not None else None)}")
+    return lead + ".", " · ".join(support)
 
 
 def build_answer(suite: str, headline: list[str], agg: dict[tuple[str, ...], dict[str, dict[str, Any]]],
                  configs: list[str], baseline: str | None, runs_per_config: dict[str, int]) -> list[dict[str, str]]:
-    """One ``{config, text, confidence}`` entry per non-baseline configuration, or one per configuration
-    when there is only one."""
+    """One ``{config, text, support, confidence}`` entry per non-baseline variant, or one per variant
+    when there is only one. ``text`` is the lead sentence (primary result first)."""
     out: list[dict[str, str]] = []
     base_agg = agg.get((suite, baseline), {}) if baseline else {}
     if len(configs) <= 1:
         for c in configs:
-            out.append({"config": c, "confidence": "",
-                        "text": _sentence(c, headline, agg.get((suite, c), {}), None, "runs")})
+            lead, support = _sentence(c, headline, agg.get((suite, c), {}), None)
+            out.append({"config": c, "confidence": "", "text": lead, "support": support})
         return out
     for c in configs:
         if c == baseline:
@@ -537,9 +552,45 @@ def build_answer(suite: str, headline: list[str], agg: dict[tuple[str, ...], dic
         cfg_agg = agg.get((suite, c), {})
         conf = confidence_phrase(cfg_agg, base_agg, headline, runs_per_config.get(c, 0),
                                  runs_per_config.get(baseline or "", 0))
-        out.append({"config": c, "confidence": conf,
-                    "text": _sentence(c, headline, cfg_agg, base_agg, "runs")})
+        lead, support = _sentence(c, headline, cfg_agg, base_agg)
+        out.append({"config": c, "confidence": conf, "text": lead, "support": support})
     return out
+
+
+def build_controls(suite_runs: list[RunResult], control_fixtures: set[str], configs: list[str]) -> dict[str, Any] | None:
+    """Control-task summary per variant (looked-up counts and cost) with a one-sentence text, or None."""
+    rows = []
+    for c in configs:
+        runs = [r for r in suite_runs if r.config_name == c and r.fixture in control_fixtures]
+        if runs:
+            rows.append({"config": c, "runs": len(runs), "looked": _bool_count(runs, "memory.searched"),
+                         "cost": _cost_mean(runs)})
+    if not rows:
+        return None
+    looked = [f"{r['looked'][0]} of {r['looked'][1]} runs for {r['config']}" for r in rows if r["looked"]]
+    cost = [f"{_fmt_money(r['cost'])} for {r['config']}" for r in rows if r["cost"] is not None]
+    parts = []
+    if looked:
+        parts.append("agents looked things up in " + ", ".join(looked))
+    if cost:
+        parts.append("cost per run " + ", ".join(cost))
+    text = ("On control tasks (no lookup needed) " if looked else "On control tasks ") + "; ".join(parts) + "." if parts else ""
+    return {"rows": rows, "text": text}
+
+
+def _arrow(metric: str, base: dict[str, Any] | None, agg: dict[str, Any] | None) -> tuple[str, str]:
+    """``(arrow, tone)``: an arrow only past 10 points (rates) or 10% relative (money, numbers), else ``≈``."""
+    va, vb = _value(base), _value(agg)
+    if va is None or vb is None or metrics_mod.direction(metric) == metrics_mod.NEUTRAL:
+        return "", "neutral"
+    diff = vb - va
+    if (agg or {}).get("kind") == "bool":
+        big = abs(diff) >= RATE_ARROW_MIN - EPS
+    else:
+        big = abs(diff) >= REL_ARROW_MIN * abs(va) - EPS if va else diff != 0
+    if not big:
+        return APPROX, "neutral"
+    return ("▲" if diff > 0 else "▼"), _tone(metric, base, agg)
 
 
 def _scoreboard(suite: str, headline: list[str], agg: dict[tuple[str, ...], dict[str, dict[str, Any]]],
@@ -554,10 +605,7 @@ def _scoreboard(suite: str, headline: list[str], agg: dict[tuple[str, ...], dict
                 cell["pct"] = f"{a['rate'] * 100:.0f}%"
             if baseline and c != baseline:
                 b = agg.get((suite, baseline), {}).get(m)
-                va, vb = _value(b), _value(a)
-                if va is not None and vb is not None and va != vb and metrics_mod.direction(m) != metrics_mod.NEUTRAL:
-                    cell["arrow"] = "▲" if vb > va else "▼"
-                    cell["tone"] = _tone(m, b, a)
+                cell["arrow"], cell["tone"] = _arrow(m, b, a)
             cells[m] = cell
         rows.append({"config": c, "is_baseline": c == baseline, "cells": cells,
                      "low_n": runs_per_config.get(c, 0) < MIN_RUNS, "runs": runs_per_config.get(c, 0)})
@@ -582,6 +630,15 @@ def _cost_mean(runs: list[RunResult]) -> float | None:
     vals = [float(r.metrics[COST]) for r in runs
             if isinstance(r.metrics.get(COST), (int, float)) and not isinstance(r.metrics.get(COST), bool)]
     return sum(vals) / len(vals) if vals else None
+
+
+def _primary_label(pmetric: str) -> str:
+    return "No false alarm" if pmetric == "review.false_alarm" else metrics_mod.label(pmetric)
+
+
+def _square_meaning(pmetric: str, control: bool) -> str:
+    """What a green check means in a row, e.g. ``✓ = correct result`` or ``✓ = task completed (control task)``."""
+    return f"✓ = {_primary_label(pmetric).lower()}" + (" (control task)" if control else "")
 
 
 def build_matrix(suite_runs: list[RunResult], all_runs: list[RunResult], configs: list[str],
@@ -625,9 +682,10 @@ def build_matrix(suite_runs: list[RunResult], all_runs: list[RunResult], configs
             "planted": planted,
             "control": bool(fx is not None and fx_mod.is_control(fx)),
             "primary_metric": pmetric,
-            "primary_label": "No false alarm" if pmetric == "review.false_alarm" else metrics_mod.label(pmetric),
+            "primary_label": _primary_label(pmetric),
+            "square_meaning": _square_meaning(pmetric, bool(fx is not None and fx_mod.is_control(fx))),
             "cells": cells,
-            "differs": len(rates) > 1,
+            "differs": len(rates) > 1 and max(rates) - min(rates) >= DIFFER_MIN - 1e-5,  # rates are rounded to 6 places
             "has_failure": any(x["ok"] is False for cell in cells.values() for x in cell["reps"]),
         })
     return rows
@@ -673,13 +731,21 @@ def build_views(runs: list[RunResult], info: dict[str, Any], configs: list[str],
         all_runs = [r for r in runs if r.suite == suite]
         scored = [r for r in all_runs if r.status != "harness_error"]
         suite_configs = [c for c in configs if any(r.config_name == c for r in all_runs)]
-        agg = aggregate_runs(scored)
+        from evals.harness import fixtures as fx_mod
+
+        fixtures = _fixture_map(suite, sdir)
+        control_fx = {n for n, f in fixtures.items() if fx_mod.is_control(f)}
+        agg_all = aggregate_runs(scored)
+        main_runs = [r for r in scored if r.fixture not in control_fx] or scored
+        agg_main = aggregate_runs(main_runs)
+        agg = {key: {m: (a if m in ALL_RUN_METRICS else agg_main.get(key, {}).get(m, a)) for m, a in cell.items()}
+               for key, cell in agg_all.items()}
         observed = {m for r in scored for m in r.metrics}
         headline = [m for m in desc.headline_metrics
                     if any(_usable_agg(agg.get((suite, c), {}).get(m)) for c in suite_configs)]
         if not headline:
             headline = [m for m in (BEAD_DONE, COST, TURNS) if m in observed]
-        per_config = {c: sum(1 for r in scored if r.config_name == c) for c in suite_configs}
+        per_config = {c: sum(1 for r in main_runs if r.config_name == c) for c in suite_configs}
         cfg_views = []
         for c in suite_configs:
             d = details.get(c, {})
@@ -692,12 +758,12 @@ def build_views(runs: list[RunResult], info: dict[str, Any], configs: list[str],
                 "guardrail_diff": str(d.get("guardrail_diff") or ""),
                 "fingerprints": fps,
             })
-        fixtures = _fixture_map(suite, sdir)
         views.append({
             "suite": suite, "title": desc.title, "question": desc.question, "date": date,
             "headline": headline, "configs": cfg_views, "baseline": baseline,
             "answer": build_answer(suite, headline, agg, suite_configs, baseline, per_config),
             "scoreboard": _scoreboard(suite, headline, agg, suite_configs, baseline, per_config),
+            "controls": build_controls(scored, control_fx, suite_configs),
             "matrix": build_matrix(scored, all_runs, suite_configs, fixtures),
             "fixtures": fixtures,
             "runs": all_runs,
@@ -711,6 +777,44 @@ def _read_text(path: Path, limit: int | None = None) -> str | None:
     except OSError:
         return None
     return text if limit is None else text[:limit]
+
+
+def _yes_no(v: Any) -> str:
+    return NA if not isinstance(v, bool) else ("yes" if v else "no")
+
+
+def _run_summary(run: RunResult, fixture: Any, ok: bool | None) -> dict[str, Any]:
+    """Facts for the one-line result summary at the top of a run's detail."""
+    from evals.harness import fixtures as fx_mod
+
+    primary = fixture.primary if fixture is not None else None
+    pmetric = fx_mod.primary_metric({k for k, v in run.metrics.items() if isinstance(v, bool)}, primary)
+    memory = any(k.startswith("memory.") for k in run.metrics)
+    control = bool(fixture is not None and fx_mod.is_control(fixture))
+    found = run.metrics.get("memory.found_planted")
+    cost, turns = run.metrics.get(COST), run.metrics.get(TURNS)
+    return {
+        "rep": run.rep, "ok": ok, "status": run.status,
+        "mark": "!" if run.status == "harness_error" else "✓" if ok is True else "✗" if ok is False else "·",
+        "label": "Harness error (not counted)" if run.status == "harness_error" else _primary_label(pmetric),
+        "memory": memory,
+        "looked": run.metrics.get("memory.searched") if isinstance(run.metrics.get("memory.searched"), bool) else None,
+        "found": None if control or not isinstance(found, bool) else found,
+        "cost": float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None,
+        "turns": int(turns) if isinstance(turns, (int, float)) and not isinstance(turns, bool) else None,
+    }
+
+
+def run_summary_line(s: dict[str, Any]) -> str:
+    """``Run 2: ✓ Correct result · Looked things up: yes · Found the planted fact: n/a · $0.21 · 7 turns``."""
+    parts = [f"Run {s['rep']}: {s['mark']} {s['label']}"]
+    if s["status"] != "harness_error":
+        if s["memory"]:
+            parts.append(f"{metrics_mod.label('memory.searched')}: {_yes_no(s['looked'])}")
+            parts.append(f"{metrics_mod.label('memory.found_planted')}: {_yes_no(s['found'])}")
+        parts.append(_fmt_money(s["cost"]) if s["cost"] is not None else NA)
+        parts.append(f"{s['turns']} turns" if s["turns"] is not None else NA)
+    return " · ".join(parts)
 
 
 def build_run_detail(results_dir: Path, run: RunResult, fixture: Any) -> dict[str, Any]:
@@ -764,9 +868,12 @@ def build_run_detail(results_dir: Path, run: RunResult, fixture: Any) -> dict[st
                             "prompt": _read_text(run_dir / "prompts" / f"{bead_id}.prompt.txt"),  # type: ignore[operator]
                             "claude_md": _read_text(run_dir / "prompts" / f"{bead_id}.CLAUDE.md")})  # type: ignore[operator]
     primary = fixture.primary if fixture is not None else None
+    ok = None if run.status == "harness_error" else fx_mod.primary_outcome(run.metrics, primary)
+    summary = _run_summary(run, fixture, ok)
     return {
+        "summary": summary, "summary_line": run_summary_line(summary),
         "rep": run.rep, "status": run.status, "error": run.error, "run_dir": run_dir if have_dir else None,
-        "ok": None if run.status == "harness_error" else fx_mod.primary_outcome(run.metrics, primary),
+        "ok": ok,
         "codex": run.runner == "codex", "has_events": bool(events),
         "handoffs": handoffs, "lookups": lookups,
         "tool_calls": [(str(ev.get("tool", "?")), _excerpt(_call_target(ev))) for ev in events[:MAX_TOOL_CALLS_PANEL]],
@@ -804,10 +911,16 @@ def _view_md(view: dict[str, Any], level: str) -> list[str]:
              f"**{view['question']}**", "", f"{level}# The answer", ""]
     for a in view["answer"]:
         lines.append(f"- {a['text']}" + (f" **{a['confidence']}.**" if a["confidence"] else ""))
+        if a.get("support"):
+            lines.append(f"  - {a['support']}")
     if not view["answer"]:
         lines.append("_No runs._")
-    lines += ["", f"{level}# Scoreboard", ""]
-    head = ["Configuration"] + [label(m) for m in view["headline"]]
+    if view.get("controls") and view["controls"]["text"]:
+        lines += ["", view["controls"]["text"]]
+    lines += ["", f"{level}# Scoreboard", "",
+              "Each row is a prompt variant. Rates cover tasks with a planted fact (control tasks are summarised "
+              "above); cost and turns cover all runs. ≈ means no meaningful change versus baseline.", ""]
+    head = ["Prompt variant"] + [label(m) for m in view["headline"]]
     rows = []
     for row in view["scoreboard"]:
         out: list[Any] = [row["config"] + (" (baseline)" if row["is_baseline"] and row["config"] != BASELINE_NAME else "")]
@@ -817,8 +930,9 @@ def _view_md(view: dict[str, Any], level: str) -> list[str]:
             out.append(text + (f" {cell['arrow']}" if cell["arrow"] else ""))
         rows.append(out)
     lines += _table(head, rows) if rows else ["_No runs._"]
-    lines += ["", f"{level}# Results by task", "", "Each cell: repetitions with the correct result"
-              " (primary outcome per task), then lookups where they apply.", ""]
+    lines += ["", f"{level}# Results by task", "", "Rows are tasks, columns are prompt variants. "
+              "Each cell: runs with the correct result (the primary outcome; for control tasks, runs that "
+              "completed the task), then lookups where they apply.", ""]
     lines += _matrix_md(view)
     return lines
 
