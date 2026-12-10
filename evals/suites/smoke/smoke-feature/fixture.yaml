@@ -1,0 +1,29 @@
+name: smoke-feature
+description: Developer bead adds a percentage discount to invoices, applied before tax
+target: invoicekit
+beads:
+  - alias: discount
+    agent: developer
+    type: task
+    title: Add discount_percent to invoices
+    description: >-
+      Add an optional percentage discount to invoices. Add a field
+      `discount_percent: float = 0.0` to the `Invoice` dataclass in invoicekit/models.py
+      (after `tax_rate`). A value of 10 means 10%; valid values are 0 to 100 inclusive and
+      anything else raises ValueError. In invoicekit/invoices.py add
+      `discount_cents(invoice) -> int`, the discount in cents: the subtotal times
+      discount_percent / 100, rounded half-up to the nearest cent (use Decimal, not float
+      arithmetic, and do not round half to even). Change `total()` so the discount is applied
+      before tax: total = (subtotal - discount) + tax_for(subtotal - discount, tax_rate).
+      An invoice with no discount must give the same totals as before. Add tests under tests/.
+    criteria:
+      - Invoice has a discount_percent field defaulting to 0 and discount_cents(invoice) returns the discount in cents, rounded half-up
+      - total() applies the discount before tax and raises ValueError for a discount_percent outside 0-100
+      - Tests for the discount are added
+    expected_files: ["invoicekit/models.py", "invoicekit/invoices.py", "tests/test_invoices.py"]
+    linked_docs: []
+    dependencies: []
+followups: false
+checks:
+  hidden_tests: checks/test_hidden.py
+scorers: [outcome.hidden_tests]

@@ -1,0 +1,26 @@
+name: smoke-defect-fix
+description: Defect bead fixes a planted tax rounding regression (truncation instead of half-up)
+target: invoicekit
+seed:
+  patch: seed/setup.patch
+beads:
+  - alias: fix
+    agent: defect
+    type: defect
+    title: Fix tax rounding off by one cent
+    description: >-
+      Customers report that invoice totals are sometimes one cent lower than expected
+      (for example, 7% tax on an invoice with a 19.99 subtotal). Tax amounts are meant
+      to be rounded half-up to the nearest cent, but some amounts are now being cut off
+      instead of rounded. Find the cause, fix it with the smallest possible change, and add a
+      regression test under tests/.
+    criteria:
+      - Tax is rounded half-up to the nearest cent again
+      - A regression test covering the defect is added and the existing tests pass
+    expected_files: ["invoicekit/tax.py", "tests/test_tax.py"]
+    linked_docs: []
+    dependencies: []
+followups: false
+checks:
+  hidden_tests: checks/test_hidden.py
+scorers: [outcome.hidden_tests]
