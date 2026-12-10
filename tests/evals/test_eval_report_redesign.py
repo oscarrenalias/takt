@@ -21,16 +21,6 @@ CONFIDENCE = (reporting.CONFIDENCE_CLEAR, reporting.CONFIDENCE_POSSIBLE, reporti
               reporting.CONFIDENCE_FEW)
 
 
-@pytest.fixture(scope="module")
-def sample(tmp_path_factory) -> Path:
-    return write_sample_results(tmp_path_factory.mktemp("sample") / "E-sample")
-
-
-@pytest.fixture(scope="module")
-def page(sample) -> str:
-    return html_report.render_report_html(sample)
-
-
 def _section(page: str, start: str, end: str) -> str:
     i = page.index(start)
     return page[i:page.index(end, i)]
@@ -49,9 +39,9 @@ def _without_technical(page: str) -> str:
 # ------------------------------------------------------------------ sample data
 
 
-def test_sample_is_deterministic_and_complete(tmp_path):
-    a = write_sample_results(tmp_path / "a", seed=3)
-    b = write_sample_results(tmp_path / "b", seed=3)
+def test_sample_is_deterministic_and_complete(sample, tmp_path):
+    a = sample
+    b = write_sample_results(tmp_path / "b", seed=0)
     assert (a / "runs.jsonl").read_text() == (b / "runs.jsonl").read_text()
     runs = [json.loads(ln) for ln in (a / "runs.jsonl").read_text().splitlines()]
     assert len(runs) == 8 * 3 * REPS
@@ -77,6 +67,31 @@ def test_report_main_sample_flag(tmp_path, capsys):
 # ------------------------------------------------------------------ top of the page
 
 
+def test_sample_handoffs_match_each_runs_primary_outcome(sample):
+    seen = {"pass": 0, "fail": 0, "control_pass": 0}
+    fx = {f.name: f for f in fixtures.load_suite("memory-usage")}
+    for line in (sample / "runs.jsonl").read_text().splitlines():
+        r = json.loads(line)
+        if r["status"] == "harness_error":
+            continue
+        ok = fixtures.primary_outcome(r["metrics"], fx[r["fixture"]].primary)
+        assert ok is not None
+        run_dir = sample / r["artifact_path"]
+        (bead,) = (run_dir / "beads").glob("*.json")
+        data = json.loads(bead.read_text())
+        text = data["handoff_summary"]["completed"]
+        assert ("added tests" in text) is ok, (r["fixture"], r["config_name"], r["rep"], text)
+        assert ("still fails" in text or "stopped before" in text) is (not ok)
+        assert (data["status"] == "done") is bool(r["metrics"]["common.bead_done"])
+        hidden = json.loads((run_dir / "hidden-checks.json").read_text())["hidden_tests"]
+        assert hidden["pass"] is ok and (not ok) is bool(hidden["failed"])
+        diff = (run_dir / "final.diff").read_text()
+        assert ("if not invoices" in diff) is ok
+        seen["pass" if ok else "fail"] += 1
+        seen["control_pass"] += bool(ok and fixtures.is_control(fx[r["fixture"]]))
+    assert seen["pass"] and seen["fail"] and seen["control_pass"]
+
+
 def test_title_question_and_answer_box(page):
     assert "<h1>Memory usage - 2026-01-15</h1>" in page
     assert "Do agents look things up in memory, specs and ADRs before working" in page
@@ -84,10 +99,38 @@ def test_title_question_and_answer_box(page):
     sentences = [li for li in re.findall(r"<li>.*?</li>", _section(page, '<section class="answer">', "</section>"))]
     assert len(sentences) == len(CONFIG_NAMES) - 1  # one per non-baseline configuration
     for name in CONFIG_NAMES[1:]:
-        assert f"{name}: agents" in answer
-    assert " of " in answer and "baseline " in answer and "vs $" in answer
+        assert re.search(rf"{name}: agents got the correct result in \d+ of \d+ runs vs \d+ of \d+ for baseline\.", answer)
+    assert "vs $" in answer and "(all runs)" in answer and "variant" in answer
     assert "[" not in answer and "]" not in answer
     assert any(p in answer for p in CONFIDENCE)
+    first = re.findall(r"<li>(.*?)</li>", _section(page, '<section class="answer">', "</section>"), flags=re.S)[0]
+    # lead sentence, then the confidence pill, then the smaller supporting line
+    assert first.index("agents got the correct result") < first.index('class="conf') < first.index('class="support"')
+    support = _text(first[first.index('class="support"'):])
+    assert "Looked things up" in support and "Found the planted fact" in support and "Cost per run (all runs)" in support
+    assert "·" in support
+
+
+def test_headline_counts_use_non_control_tasks_with_one_shared_denominator(report_data, sample, page):
+    view = report_data["views"][0]
+    base = view["scoreboard"][0]["cells"]
+    searched, found = base["memory.searched"]["agg"], base["memory.found_planted"]["agg"]
+    assert searched["n"] == found["n"]
+    runs = [json.loads(ln) for ln in (sample / "runs.jsonl").read_text().splitlines()]
+    controls = {f.name for f in fixtures.load_suite("memory-usage") if fixtures.is_control(f)}
+    base_planted = [r for r in runs if r["config_name"] == "baseline" and r["status"] == "ok"
+                    and r["fixture"] not in controls and "memory.searched" in r["metrics"]]
+    assert searched["n"] == len(base_planted)
+    assert searched["successes"] == sum(r["metrics"]["memory.searched"] for r in base_planted)
+    # cost stays over all runs, controls included
+    cost = base["common.cost_usd"]["agg"]
+    assert cost["n"] == len([r for r in runs if r["config_name"] == "baseline" and r["status"] == "ok"])
+    ctl = view["controls"]
+    assert ctl and {r["config"] for r in ctl["rows"]} == set(CONFIG_NAMES)
+    assert all(r["runs"] == 2 * REPS for r in ctl["rows"])
+    assert ctl["text"].startswith("On control tasks (no lookup needed) agents looked things up in ")
+    assert "cost per run $" in ctl["text"] and ctl["text"].endswith(".")
+    assert ctl["text"] in _text(_section(page, '<section class="answer">', "</section>"))
 
 
 def test_answer_order_is_question_answer_how_scoreboard_matrix_technical(page):
@@ -133,7 +176,8 @@ def test_matrix_rows_columns_and_squares(page, sample):
     for row in rows:
         assert row.count('class="sq ') == REPS * len(CONFIG_NAMES)
     assert page.count('class="sq ') == 72
-    assert 'class="sq na"' in page and 'aria-label="Rep 2: harness error' in page
+    assert 'class="sq na"' in page and 'aria-label="Run 2: harness error' in page
+    assert "Rep 2" not in page and ">Rep " not in page
     assert 'class="sq ok"' in page and 'class="sq bad"' in page
 
 
@@ -158,7 +202,7 @@ def test_what_changed_shows_guardrail_diff_for_non_baseline(page, sample):
 
 
 def test_filters_present(page):
-    assert 'id="f-differ"' in page and "Only rows where configurations differ" in page
+    assert 'id="f-differ"' in page and "Only rows where variants differ" in page
     assert 'id="f-fail"' in page and "Only failures" in page
     assert 'data-differs="1"' in page and 'data-fail="1"' in page
 
@@ -267,8 +311,8 @@ def test_single_configuration_summarises_in_sentences(tmp_path):
     (d / "runs.jsonl").write_text("".join(json.dumps(r.to_dict()) + "\n" for r in runs), encoding="utf-8")
     view = reporting.build_report_data(d)["views"][0]
     assert len(view["answer"]) == 1 and view["answer"][0]["confidence"] == ""
-    assert "got the correct result in 2 of 3 runs" in view["answer"][0]["text"]
-    assert "Cost per run $0.20" in view["answer"][0]["text"]
+    assert view["answer"][0]["text"] == "baseline: agents got the correct result in 2 of 3 runs."
+    assert "Cost per run (all runs) $0.20" in view["answer"][0]["support"]
     page = html_report.render_report_html(d)
     assert "Do agents still complete ordinary tasks correctly, and at what cost?" in page
     assert not any(p in _text(_section(page, '<section class="answer">', "</section>")) for p in CONFIDENCE)

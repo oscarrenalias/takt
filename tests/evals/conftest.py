@@ -99,3 +99,26 @@ def _scripted_runner_class():
 @pytest.fixture
 def scripted_runner_cls():
     return _scripted_runner_class()
+
+
+@pytest.fixture(scope="session")
+def sample(tmp_path_factory) -> Path:
+    """Synthetic results directory, generated once per session (read-only for tests)."""
+    from evals.harness.sample_results import write_sample_results
+
+    return write_sample_results(tmp_path_factory.mktemp("sample") / "E-sample")
+
+
+@pytest.fixture(scope="session")
+def page(sample) -> str:
+    """Rendered HTML report of ``sample``, rendered once per session."""
+    from evals.harness import html_report
+
+    return html_report.render_report_html(sample)
+
+
+@pytest.fixture(scope="session")
+def report_data(sample) -> dict:
+    from evals.harness import reporting
+
+    return reporting.build_report_data(sample)

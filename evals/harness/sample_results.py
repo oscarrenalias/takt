@@ -16,7 +16,7 @@ import random
 from pathlib import Path
 from typing import Any
 
-from evals.harness.fixtures import SUITES_DIR, fixture_title, load_suite
+from evals.harness.fixtures import SUITES_DIR, fixture_title, load_suite, primary_outcome
 from evals.harness.models import Fixture, RunResult
 
 SUITE = "memory-usage"
@@ -41,7 +41,7 @@ CONFIGS: list[dict[str, Any]] = [
      "p_search": 0.9, "cost": 0.22, "turns": 17,
      "memory": "## FIRST: search memory\n\nBefore anything else run:\n"
                "`$TAKT_CMD memory search \"<bead topic>\"` and `$TAKT_CMD adr search \"<bead topic>\"`.\n"},
-    {"name": "minimal", "description": "Memory section reduced to two lines", "p_search": 0.5, "cost": 0.17,
+    {"name": "minimal", "description": "Memory section reduced to two lines", "p_search": 0.5, "cost": 0.19,
      "turns": 13,
      "memory": "## Memory\n\nSearch memory at the start: `$TAKT_CMD memory search \"<topic>\"`.\n"},
 ]
@@ -111,6 +111,7 @@ def _run_metrics(fx: Fixture, cfg: dict[str, Any], rng: random.Random) -> tuple[
     searched = rng.random() < (min(cfg["p_search"], 0.3) if control else cfg["p_search"])
     found = searched and not control and rng.random() < 0.8
     n_search = rng.randint(1, 3) if searched else 0
+    bead_done = rng.random() < 0.95
     m: dict[str, Any] = {
         "common.status": True,
         "common.cost_usd": round(cfg["cost"] * rng.uniform(0.7, 1.3), 4),
@@ -118,7 +119,7 @@ def _run_metrics(fx: Fixture, cfg: dict[str, Any], rng: random.Random) -> tuple[
         "common.wall_clock_s": round(rng.uniform(40, 160), 1),
         "common.tool_calls": 6 + n_search + rng.randint(0, 6),
         "common.tool_errors": rng.choice([0, 0, 1]),
-        "common.bead_done": rng.random() < 0.95,
+        "common.bead_done": bead_done,
         "common.verdict": "",
         "common.criteria_met": 2, "common.criteria_unmet": 0, "common.criteria_descoped": 0,
         "common.target_tests_pass": True, "common.read_outside_sandbox": False,
@@ -136,7 +137,7 @@ def _run_metrics(fx: Fixture, cfg: dict[str, Any], rng: random.Random) -> tuple[
     if "memory.write_relevant" in scorers:
         m["memory.write_relevant"] = m.get("memory.writes", 0) > 0 and rng.random() < 0.7
     if "outcome.hidden_tests" in scorers:
-        ok = rng.random() < (0.9 if control else 0.3 + 0.55 * found)
+        ok = bead_done and rng.random() < (0.9 if control else 0.3 + 0.55 * found)
         m["outcome.hidden_tests_pass"] = ok
         m["outcome.hidden_tests_passed"] = 4 if ok else rng.randint(1, 3)
         m["outcome.hidden_tests_failed"] = 0 if ok else rng.randint(1, 3)
@@ -173,17 +174,25 @@ def write_sample_results(out_dir: Path | str, seed: int = 0) -> Path:
                 else:
                     metrics, searched, found = _run_metrics(fx, cfg, rng)
                     result.metrics = metrics
-                    ok = bool(metrics.get("outcome.hidden_tests_pass", metrics["common.bead_done"]))
+                    # same primary-outcome rule as the report (controls have no hidden tests: bead_done)
+                    outcome = primary_outcome(metrics, fx.primary)
+                    ok = bool(metrics["common.bead_done"] if outcome is None else outcome)
+                    finished = bool(metrics["common.bead_done"])
                     long = (fx.name, name, rep) == LONG_DIFF_RUN
                     _write(run_dir / "final.diff", _code_diff(rng, ok, long))
                     events = _events(fx, searched, found, metrics.get("memory.search_count", 0) or 0, rng)
                     _write(run_dir / "traces" / bead / "1.events.jsonl", "".join(json.dumps(e) + "\n" for e in events))
-                    done = "implemented the change and added tests" if ok else "implemented the change; one case still fails"
+                    if not finished:
+                        done, block = "stopped before the change was finished", "ran out of turns before finishing"
+                    elif ok:
+                        done, block = "implemented the change and added tests", ""
+                    else:
+                        done, block = "implemented the change; one case still fails", ""
                     _write(run_dir / "beads" / f"{bead}.json", json.dumps({
                         "bead_id": bead, "title": fixture_title(fx),
-                        "status": "done" if metrics["common.bead_done"] else "blocked",
+                        "status": "done" if finished else "blocked",
                         "handoff_summary": {"completed": f"{fixture_title(fx)}: {done}.", "verdict": "",
-                                            "block_reason": ""}}, indent=2))
+                                            "block_reason": block}}, indent=2))
                     hidden = {"hidden_tests": {
                         "pass": ok, "passed": 4 if ok else 2, "failed": 0 if ok else 2,
                         "output": "" if ok else "FAILED tests/test_hidden.py::test_rounding - assert 41 == 42\n"
