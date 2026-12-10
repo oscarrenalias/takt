@@ -20,7 +20,9 @@ from evals.harness.reporting import (
     NA,
     build_compare_data,
     build_report_data,
+    _num,  # noqa: F401  (re-exported)
     build_run_detail,
+    fmt_mean,
     report_title,
     view_summary,
 )
@@ -147,10 +149,6 @@ def _pct(x: float) -> str:
     return f"{x * 100:.1f}%"
 
 
-def _num(x: float) -> str:
-    return f"{x:.4g}" if abs(x) < 1000 else f"{x:,.0f}"
-
-
 def _usable(agg: dict[str, Any] | None) -> bool:
     if not agg or not agg.get("n"):
         return False
@@ -169,7 +167,8 @@ def _bar_svg(rate: float, lo: float, hi: float) -> str:
     )
 
 
-def _agg_cell(agg: dict[str, Any] | None, delta: str | None = None, tone: str = "neutral") -> str:
+def _agg_cell(agg: dict[str, Any] | None, delta: str | None = None, tone: str = "neutral",
+              metric: str | None = None) -> str:
     """A table cell for one aggregate: value (+bar+whisker for rates), n and optional delta."""
     if not _usable(agg):
         return f'<td class="na" data-v="">{NA}</td>'
@@ -186,7 +185,7 @@ def _agg_cell(agg: dict[str, Any] | None, delta: str | None = None, tone: str = 
             f'{_bar_svg(agg["rate"], lo, hi)}<span class="n">[{lo * 100:.0f}–{hi * 100:.0f}] n={agg["n"]}</span>{d}</div></td>'
         )
     return (
-        f'<td data-v="{agg["mean"]:.6f}"><div class="cell"><span>{_num(agg["mean"])}</span>'
+        f'<td data-v="{agg["mean"]:.6f}"><div class="cell"><span>{fmt_mean(metric, agg["mean"])}</span>'
         f'<span class="n">n={agg["n"]}</span>{d}</div></td>'
     )
 
@@ -206,7 +205,7 @@ def _headline_html(sd: dict[str, Any], idx: int) -> str:
     rows = []
     for row in sd["rows"]:
         cells = "".join(
-            _agg_cell(c["agg"], c["delta"], c["tone"]) for c in (row["cells"][m] for m in sd["metrics"])
+            _agg_cell(c["agg"], c["delta"], c["tone"], m) for m, c in ((m, row["cells"][m]) for m in sd["metrics"])
         )
         label = _e(row["config"]) + (' <span class="badge">baseline</span>' if row["is_baseline"] else "")
         rows.append(f'<tr><th data-v="{_e(row["config"])}">{label}</th>{cells}</tr>')
@@ -216,14 +215,14 @@ def _headline_html(sd: dict[str, Any], idx: int) -> str:
     )
 
 
-def _heat_cell(agg: dict[str, Any] | None) -> str:
+def _heat_cell(agg: dict[str, Any] | None, metric: str | None = None) -> str:
     if not _usable(agg):
         return f'<td class="nan">{NA}</td>'
     assert agg is not None
     if agg.get("kind") == "bool":
         a = 0.08 + 0.52 * agg["rate"]
         return f'<td style="--a:{a:.2f}">{_pct(agg["rate"])} <span class="n">n={agg["n"]}</span></td>'
-    return f'<td class="nan" style="color:var(--fg)">{_num(agg["mean"])} <span class="n">n={agg["n"]}</span></td>'
+    return f'<td class="nan" style="color:var(--fg)">{fmt_mean(metric, agg["mean"])} <span class="n">n={agg["n"]}</span></td>'
 
 
 def _heatmaps_html(sd: dict[str, Any]) -> str:
@@ -236,7 +235,7 @@ def _heatmaps_html(sd: dict[str, Any]) -> str:
     for metric in sorted(by_metric):
         head = "".join(f"<th>{_e(c)}</th>" for c in sd["configs"])
         rows = "".join(
-            f"<tr><th>{_e(b['fixture'])}</th>{''.join(_heat_cell(b['cells'][c]) for c in sd['configs'])}</tr>"
+            f"<tr><th>{_e(b['fixture'])}</th>{''.join(_heat_cell(b['cells'][c], b['metric']) for c in sd['configs'])}</tr>"
             for b in by_metric[metric]
         )
         out.append(
@@ -630,7 +629,7 @@ def render_compare_html(a: Path | str | dict[str, Any], b: Path | str | dict[str
         ov = r["overlap"]
         cls = "neutral" if ov == "yes" else "better" if ov == "no" else "na"
         rows.append(
-            f"<tr><th>{_e(r['metric'])}</th>{_agg_cell(r['a'])}{_agg_cell(r['b'])}"
+            f"<tr><th>{_e(r['metric'])}</th>{_agg_cell(r['a'], metric=r['metric'])}{_agg_cell(r['b'], metric=r['metric'])}"
             f'<td class="delta {tone}">{_e(r["delta"])}</td><td><span class="badge {cls}">{_e(ov)}</span></td></tr>'
         )
     body.append(

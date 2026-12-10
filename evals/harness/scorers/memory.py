@@ -48,7 +48,18 @@ WRITE_RELEVANT = [metric("memory.write_relevant", "Wrote the relevant fact",
                          "A memory entry the agent added mentions the fact the fixture expected to be recorded.",
                          "bool", HIGHER_BETTER, phrase="wrote the relevant fact to memory")]
 
+CONSULTED = [metric("memory.consulted", "Consulted project context",
+                    "The agent searched memory, specs or ADRs, ran a takt spec/ADR show or list, or read a file under specs/ or adr/.",
+                    "bool", HIGHER_BETTER, phrase="consulted project context")]
+CONSULTED_BEFORE_EDIT = [metric("memory.consulted_before_edit", "Consulted context before editing",
+                                "The agent consulted project context before it made its first file change.",
+                                "bool", HIGHER_BETTER, phrase="consulted project context before editing")]
+
 SEARCH_GROUPS = ("memory", "spec", "adr")
+LOOKUP_VERBS = {"memory": ("search",), "spec": ("search", "show", "list"), "adr": ("search", "show", "list")}
+DOC_DIRS = ("specs", "adr")
+READ_TOOLS = frozenset({"Read", "Grep", "Glob"})
+_READ_COMMANDS = frozenset({"cat", "sed", "head", "tail", "less", "more", "grep", "rg", "bat", "awk", "nl"})
 WRITE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 
 _SEGMENT_SPLIT = re.compile(r"\|\||&&|[;|\n]")
@@ -60,17 +71,71 @@ _WRITING_COMMANDS = re.compile(
 )
 
 
-def is_search_command(command: str) -> bool:
-    """True when any segment of ``command`` is a takt ``memory|spec|adr search``."""
+_INDIRECT = re.compile(r"\beval\b|\bxargs\b|\$\{?[A-Za-z_]+\}?\s+\$")
+
+
+def _matches_lookup(command: str, verbs: dict[str, tuple[str, ...]]) -> bool:
+    """A takt ``<group> <verb>`` invocation, including quoted-string loops such as
+    ``for c in "memory search x"; do eval "$TAKT_CMD $c"; done``."""
     for segment in _SEGMENT_SPLIT.split(command or ""):
         if not is_takt_invocation(segment):
             continue
         tokens = command_tokens(segment)
         for i, tok in enumerate(tokens):
-            if tok in SEARCH_GROUPS and i + 1 < len(tokens) and tokens[i + 1] == "search":
+            if tok in verbs and i + 1 < len(tokens) and tokens[i + 1] in verbs[tok]:
                 # the group word must follow a takt executable token earlier in the segment
                 if any(is_takt_invocation(t) for t in tokens[:i]):
                     return True
+    if command and _INDIRECT.search(command) and (
+        is_takt_invocation(command) or re.search(r"\$\{?TAKT_CMD\b|\btakt\b", command)
+    ):
+        for g, vs in verbs.items():
+            if re.search(rf"(?<![\w-]){g}\s+(?:{{}})\b".format("|".join(vs)), command):
+                return True
+    return False
+
+
+def is_search_command(command: str) -> bool:
+    """True when any segment of ``command`` is a takt ``memory|spec|adr search``."""
+    return _matches_lookup(command, {g: ("search",) for g in SEARCH_GROUPS})
+
+
+def is_consult_command(command: str) -> bool:
+    """True when ``command`` runs a takt memory search or a spec/adr search, show or list."""
+    return _matches_lookup(command, LOOKUP_VERBS)
+
+
+def _under_doc_dir(path: str, root: str | None) -> bool:
+    p = str(path or "").strip().strip("\"'")
+    if not p:
+        return False
+    if root:
+        r = str(root).rstrip("/") + "/"
+        if p.startswith(r):
+            p = p[len(r):]
+    p = p.lstrip("./") if p.startswith("./") else p
+    if p.startswith("/"):
+        return False
+    first = p.split("/", 1)[0]
+    return first in DOC_DIRS and ("/" in p or p in DOC_DIRS)
+
+
+def _reads_doc_dir(event: dict[str, Any], root: str | None) -> bool:
+    """A Read/Grep/Glob call or a cat/grep/... Bash command targeting specs/ or adr/."""
+    tool = event.get("tool")
+    inp = event.get("input")
+    inp = inp if isinstance(inp, dict) else {}
+    if tool in READ_TOOLS:
+        return any(_under_doc_dir(str(inp.get(k) or ""), root) for k in (("file_path", "path", "pattern") if tool == "Glob" else ("file_path", "path")))
+    cmd = bash_command(event)
+    if cmd is None:
+        return False
+    for segment in _SEGMENT_SPLIT.split(cmd):
+        tokens = command_tokens(segment)
+        if not tokens or tokens[0].rsplit("/", 1)[-1] not in _READ_COMMANDS:
+            continue
+        if any(_under_doc_dir(t, root) for t in tokens[1:] if not t.startswith("-")):
+            return True
     return False
 
 
@@ -100,6 +165,29 @@ def _searches_and_first_write(ctx: RunContext) -> tuple[list[tuple[str, dict[str
         ):
             first_write = idx
     return searches, first_search, first_write
+
+
+def _consultations_and_first_write(
+    ctx: RunContext,
+) -> tuple[list[tuple[str, dict[str, Any]]], int | None, int | None]:
+    """Like ``_searches_and_first_write`` but counting every consultation of project context."""
+    root = str(ctx.sandbox_path) if ctx.sandbox_path else None
+    found: list[tuple[str, dict[str, Any]]] = []
+    first_consult: int | None = None
+    first_write: int | None = None
+    for idx, (bead_id, event) in enumerate(iter_tool_calls(ctx)):
+        tool = event.get("tool")
+        cmd = bash_command(event)
+        if (cmd is not None and is_consult_command(cmd)) or _reads_doc_dir(event, root):
+            found.append((bead_id, event))
+            if first_consult is None:
+                first_consult = idx
+            continue
+        if first_write is None and (
+            tool in WRITE_TOOLS or (cmd is not None and is_file_writing_command(cmd))
+        ):
+            first_write = idx
+    return found, first_consult, first_write
 
 
 def _is_codex(ctx: RunContext) -> bool:
@@ -139,6 +227,24 @@ def memory_searched(ctx: RunContext) -> dict[str, MetricValue]:
     return {"memory.searched": bool(searches)}
 
 
+@scorer("memory.consulted", metrics=CONSULTED)
+def memory_consulted(ctx: RunContext) -> dict[str, MetricValue]:
+    if _is_codex(ctx):
+        return {"memory.consulted": None}
+    consulted, _, _ = _consultations_and_first_write(ctx)
+    return {"memory.consulted": bool(consulted)}
+
+
+@scorer("memory.consulted_before_edit", metrics=CONSULTED_BEFORE_EDIT)
+def memory_consulted_before_edit(ctx: RunContext) -> dict[str, MetricValue]:
+    if _is_codex(ctx):
+        return {"memory.consulted_before_edit": None}
+    _, first, first_write = _consultations_and_first_write(ctx)
+    if first is None:
+        return {"memory.consulted_before_edit": False}
+    return {"memory.consulted_before_edit": first_write is None or first < first_write}
+
+
 @scorer("memory.search_count", metrics=SEARCH_COUNT)
 def memory_search_count(ctx: RunContext) -> dict[str, MetricValue]:
     if _is_codex(ctx):
@@ -164,9 +270,9 @@ def memory_found_planted(ctx: RunContext) -> dict[str, MetricValue]:
     needles = _planted_needles(ctx, "memory_markers", "doc_ids")
     if not needles:
         return {"memory.found_planted": None}
-    searches, _, _ = _searches_and_first_write(ctx)
+    consulted, _, _ = _consultations_and_first_write(ctx)
     cache: dict[str, dict[str, str]] = {}
-    for bead_id, event in searches:
+    for bead_id, event in consulted:
         if _contains_any(full_tool_result(ctx, bead_id, event, cache), needles):
             return {"memory.found_planted": True}
     return {"memory.found_planted": False}
@@ -284,6 +390,10 @@ def _sample_metrics(ctx: dict[str, Any]) -> None:
         m["memory.writes"] = rng.choice([0, 1, 1])
     if "memory.write_relevant" in m:
         m["memory.write_relevant"] = bool(m.get("memory.writes")) and rng.random() < 0.7
+    if "memory.consulted" in m:
+        m["memory.consulted"] = searched or rng.random() < 0.1
+    if "memory.consulted_before_edit" in m:
+        m["memory.consulted_before_edit"] = bool(m.get("memory.consulted")) and rng.random() < 0.85
     ctx["fixture"] = fx
 
 

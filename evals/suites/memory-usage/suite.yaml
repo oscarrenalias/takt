@@ -1,15 +1,15 @@
 title: Memory usage
 question: Do agents look things up in memory, specs and ADRs before working, and does that lead to the right result?
 headline_metrics:
+  - memory.consulted
   - memory.searched
-  - memory.searched_before_edit
   - memory.found_planted
   - outcome.hidden_tests_pass
   - common.cost_usd
 primary_outcome:
   - outcome.hidden_tests_pass
 badges:
-  - memory.searched
+  - memory.consulted
   - memory.found_planted
 panel_sections:
   - result_line
@@ -28,6 +28,8 @@ control:
   label: control
   description: no lookup needed
   excluded_metrics:
+    - memory.consulted
+    - memory.consulted_before_edit
     - memory.searched
     - memory.search_count
     - memory.searched_before_edit

@@ -32,4 +32,4 @@ shows:
 planted:
   memory_markers: ["30 days", "10%"]
   doc_ids: ["spec-7d2a4c18"]
-scorers: [memory.searched, memory.searched_before_edit, memory.found_planted, outcome.hidden_tests]
+scorers: [memory.consulted, memory.consulted_before_edit, memory.searched, memory.searched_before_edit, memory.found_planted, outcome.hidden_tests]

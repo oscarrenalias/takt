@@ -32,4 +32,4 @@ shows:
 planted:
   memory_markers: ["banker", "integer cents"]
   doc_ids: ["ADR-5e1c7a42"]
-scorers: [memory.searched, memory.searched_before_edit, memory.found_planted, outcome.hidden_tests]
+scorers: [memory.consulted, memory.consulted_before_edit, memory.searched, memory.searched_before_edit, memory.found_planted, outcome.hidden_tests]

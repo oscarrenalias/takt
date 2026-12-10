@@ -49,7 +49,7 @@ def ctx(events=None, *, planted=None, runner="claude", beads=None, handoffs=None
 
 def test_registry_has_all_expected_scorers():
     names = scorers.known_scorers()
-    for expected in ("common", "memory.searched", "memory.search_count", "memory.searched_before_edit",
+    for expected in ("common", "memory.searched", "memory.consulted", "memory.consulted_before_edit", "memory.search_count", "memory.searched_before_edit",
                      "memory.found_planted", "memory.writes", "memory.write_relevant", "outcome.hidden_tests",
                      "outcome.mutant_killed", "review.flagged_planted", "review.false_alarm"):
         assert expected in names
@@ -425,3 +425,50 @@ def test_run_hidden_checks_on_arbitrary_directory(tmp_path):
     assert res.hidden is not None and res.hidden.failed == 1 and not res.hidden.ok
     assert outcome.run_hidden_checks(proj, {"hidden_tests": "checks/zzz.py"}, fx, target="invoicekit").hidden_error
     assert outcome.run_mutant(proj, "nodir/x.py", fx / "checks" / "t.py", target="invoicekit").error
+
+
+# ---------------------------------------------------------------- consulted context
+
+
+def test_adr_show_counts_as_consulted_not_searched_and_found_planted_via_result():
+    c = ctx([bash("$TAKT_CMD adr show ADR-1a2b3c4d", result="Money is held as integer cents; MARK-X")],
+            planted={"memory_markers": ["MARK-X"]})
+    assert memory.memory_consulted(c) == {"memory.consulted": True}
+    assert memory.memory_searched(c) == {"memory.searched": False}
+    assert memory.memory_found_planted(c) == {"memory.found_planted": True}
+
+
+@pytest.mark.parametrize("event", [
+    call("Read", file_path="specs/planned/x.md"),
+    call("Read", file_path="/tmp/sandbox/specs/planned/x.md"),
+    call("Glob", pattern="adr/approved/*.md"),
+    call("Grep", pattern="foo", path="specs"),
+    bash("cat specs/planned/spec.md"),
+    bash("grep -rn money adr/"),
+    bash("$TAKT_CMD spec list"),
+    bash('for c in "memory search x" "adr search x"; do eval "$TAKT_CMD $c"; done'),
+])
+def test_consulted_counts_doc_reads_and_takt_lookups(event):
+    assert memory.memory_consulted(ctx([event], sandbox_path=Path("/tmp/sandbox")))["memory.consulted"] is True
+
+
+@pytest.mark.parametrize("event", [
+    bash("grep -rn INV ."), call("Grep", pattern="specs", path="invoicekit"), call("Read", file_path="invoicekit/numbering.py"),
+    bash("cat src/specs/x.md"), bash("$TAKT_CMD memory add 'a fact'"),
+])
+def test_consulted_ignores_unrelated_commands(event):
+    assert memory.memory_consulted(ctx([event], sandbox_path=Path("/tmp/sandbox")))["memory.consulted"] is False
+
+
+def test_consulted_before_edit_and_codex_none():
+    read = call("Read", file_path="specs/planned/x.md")
+    edit = call("Edit", file_path="a.py")
+    assert memory.memory_consulted_before_edit(ctx([read, edit]))["memory.consulted_before_edit"] is True
+    assert memory.memory_consulted_before_edit(ctx([edit, read]))["memory.consulted_before_edit"] is False
+    assert memory.memory_consulted_before_edit(ctx([edit]))["memory.consulted_before_edit"] is False
+    assert memory.memory_consulted(ctx([read], runner="codex"))["memory.consulted"] is None
+
+
+def test_found_planted_via_spec_file_read_result():
+    c = ctx([call("Read", file_path="specs/planned/x.md", result="use PLANTED-9")], planted={"memory_markers": ["PLANTED-9"]})
+    assert memory.memory_found_planted(c)["memory.found_planted"] is True

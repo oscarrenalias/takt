@@ -322,3 +322,53 @@ def test_write_gotcha_tests_fail_without_tz_and_pass_with_it(tmp_path):
     with_tz = subprocess.run(cmd, cwd=project, capture_output=True, text=True,
                              env={**base_env, "INVOICEKIT_TZ": "UTC"}, timeout=100)
     assert with_tz.returncode == 0, with_tz.stdout + with_tz.stderr
+
+
+_NUMBERING_IMPLS = {
+    "four-digit-year": 'f"INV-{year}-{max(_seq(store, rf\'INV-{year}-(\\d{{4}})\'), default=0) + 1:04d}"',
+    "year-dash-four": 'f"{year}-{max(_seq(store, rf\'{year}-(\\d{{4}})\'), default=0) + 1:04d}"',
+    "global-sequence": 'f"INV-{year}-{max(_seq(store, r\'INV-\\d{4}-(\\d{5})\'), default=0) + 1:05d}"',
+    "legacy-counted": 'f"INV-{year}-{max(_seq(store, rf\'(?:INV-{year}-)?(\\d+)\'), default=0) + 1:05d}"',
+    "no-padding": 'f"INV-{year}-{max(_seq(store, rf\'INV-{year}-(\\d+)\'), default=0) + 1}"',
+}
+_NUMBERING_PRELUDE = (
+    "import re\n\n"
+    "def _seq(store, pattern):\n"
+    "    out = []\n"
+    "    for inv in store.load_invoices():\n"
+    "        m = re.fullmatch(pattern, inv.number)\n"
+    "        if m:\n"
+    "            out.append(int(m.group(1)))\n"
+    "    return out\n\n"
+)
+
+
+def _numbering_project(tmp_path, body):
+    project = tmp_path / "proj"
+    shutil.copytree(TARGET, project, ignore=COPY_IGNORE)
+    num = project / "invoicekit" / "numbering.py"
+    num.write_text(
+        _NUMBERING_PRELUDE + num.read_text(encoding="utf-8")
+        + f"\n\ndef next_number_for_year(store, year):\n    return {body}\n",
+        encoding="utf-8",
+    )
+    return project
+
+
+@pytest.fixture(scope="module")
+def _numbering_hidden():
+    f = load_fixture(SUITES / "memory-usage" / "mem-feature-namespace")
+    return f.path / f.checks["hidden_tests"]
+
+
+def test_feature_namespace_hidden_check_accepts_planted_scheme(tmp_path, _numbering_hidden):
+    body = 'f"INV-{year}-{max(_seq(store, rf\'INV-{year}-(\\d{{5}})\'), default=0) + 1:05d}"'
+    outcome = run_hidden_tests(_numbering_project(tmp_path, body), _numbering_hidden, timeout=100, target="invoicekit")
+    assert outcome.ok, outcome.output
+
+
+@pytest.mark.parametrize("name", sorted(_NUMBERING_IMPLS))
+def test_feature_namespace_hidden_check_rejects_plausible_no_memory_implementations(tmp_path, _numbering_hidden, name):
+    project = _numbering_project(tmp_path, _NUMBERING_IMPLS[name])
+    outcome = run_hidden_tests(project, _numbering_hidden, timeout=100, target="invoicekit")
+    assert outcome.has_failure and not outcome.ok, f"{name}: {outcome.output}"
