@@ -1,6 +1,8 @@
 {
   "configuration": {
+    "description": "Guardrails exactly as checked in now; models from the repo's .takt/config.yaml",
     "fingerprint": "a605e4110513",
+    "guardrail_diff": "",
     "name": "baseline"
   },
   "date": "2026-12-10",
@@ -724,6 +726,8 @@
     "ok": 18
   },
   "suite": "smoke",
+  "suite_question": "Do agents still complete ordinary tasks correctly, and at what cost?",
+  "suite_title": "Smoke",
   "takt_commit": "1cbb00c17c615c575685f4a003f56899dae79b93",
-  "version": 1
+  "version": 2
 }

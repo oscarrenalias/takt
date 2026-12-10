@@ -1,6 +1,8 @@
 {
   "configuration": {
+    "description": "Guardrails exactly as checked in now; models from the repo's .takt/config.yaml",
     "fingerprint": "a605e4110513",
+    "guardrail_diff": "",
     "name": "baseline"
   },
   "date": "2026-12-10",
@@ -108,13 +110,13 @@
     },
     "memory.consulted": {
       "interval": [
-        0.90818706741616,
-        0.9999999999999999
+        0.8793527963418923,
+        1.0
       ],
       "kind": "bool",
-      "n": 38,
+      "n": 28,
       "rate": 1.0,
-      "successes": 38
+      "successes": 28
     },
     "memory.consulted_before_edit": {
       "interval": [
@@ -143,13 +145,13 @@
     },
     "memory.searched": {
       "interval": [
-        0.90818706741616,
-        0.9999999999999999
+        0.8793527963418923,
+        1.0
       ],
       "kind": "bool",
-      "n": 38,
+      "n": 28,
       "rate": 1.0,
-      "successes": 38
+      "successes": 28
     },
     "memory.searched_before_edit": {
       "interval": [
@@ -1387,6 +1389,8 @@
     "ok": 38
   },
   "suite": "memory-usage",
+  "suite_question": "Do agents look things up in memory, specs and ADRs before working, and does that lead to the right result?",
+  "suite_title": "Memory usage",
   "takt_commit": "1cbb00c17c615c575685f4a003f56899dae79b93",
-  "version": 1
+  "version": 2
 }
