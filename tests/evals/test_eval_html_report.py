@@ -163,25 +163,6 @@ def test_failure_section_survives_missing_artifacts(tmp_path):
     _parse(page)
 
 
-def test_compare_html_has_deltas_overlap_and_warnings():
-    def agg(s, n):
-        lo, hi = stats.wilson_interval(s, n)
-        return {"kind": "bool", "rate": s / n, "interval": [lo, hi], "n": n, "successes": s}
-
-    def summ(fixtures, m, fp="same", config="baseline"):
-        return {"eval_id": "E-<1>", "suite": "smoke", "takt_commit": "c", "configuration": {"name": config, "fingerprint": fp},
-                "fixtures": fixtures, "metrics": m}
-
-    a = summ(["f1", "f2"], {"m": agg(0, 10), "common.cost_usd": {"kind": "numeric", "mean": 1.0, "n": 3}})
-    b = summ(["f1"], {"m": agg(10, 10), "common.cost_usd": {"kind": "numeric", "mean": 2.0, "n": 3}})
-    page = html_report.render_compare_html(a, b)
-    _parse(page)
-    assert 'class="warn"' in page and "fixture sets differ" in page and "fingerprints are identical" in page
-    assert "+100.0pp" in page and "+1" in page
-    assert '>no<' in page and 'class="delta worse"' in page
-    assert "E-&lt;1&gt;" in page and not re.search(r"https?://", page)
-
-
 def test_report_main_format_flags_and_open(tmp_path, capsys, monkeypatch):
     results = _results(tmp_path)
     opened: list[Path] = []

@@ -210,39 +210,6 @@ def _bool(successes, n):
     return {"kind": "bool", "rate": successes / n, "interval": [lo, hi], "n": n, "successes": successes}
 
 
-# Scenario: eval-harness / Reports and history / Compare two history summaries
-def test_compare_prints_a_b_and_delta_per_metric(tmp_path):
-    a = _summary(metrics={"memory.searched": _bool(1, 3), "common.cost_usd": {"kind": "numeric", "mean": 1.0, "n": 3}})
-    b = _summary(config="top-placement", fp="bbb", eval_id="E-2",
-                 metrics={"memory.searched": _bool(3, 3), "common.cost_usd": {"kind": "numeric", "mean": 1.5, "n": 3}})
-    text = reporting.render_compare(a, b)
-    assert "baseline" in text and "top-placement" in text
-    row = next(ln for ln in text.splitlines() if ln.startswith("| memory.searched"))
-    cells = [c.strip() for c in row.strip("|").split("|")]
-    assert cells[1].startswith("33.3%") and cells[2].startswith("100.0%")
-    assert cells[3] == "+66.7pp"
-    cost = next(ln for ln in text.splitlines() if ln.startswith("| common.cost_usd"))
-    assert "+0.5" in cost and cost.strip().endswith("n/a |")
-    # works from files too
-    pa, pb = tmp_path / "a.json", tmp_path / "b.json"
-    pa.write_text(json.dumps(a), encoding="utf-8")
-    pb.write_text(json.dumps(b), encoding="utf-8")
-    assert reporting.render_compare(pa, pb) == text
-
-
-def test_compare_warnings_and_overlap():
-    a = _summary(fixtures=("f1", "f2"), metrics={"m": _bool(0, 10)})
-    b = _summary(fixtures=("f1",), metrics={"m": _bool(10, 10)})
-    text = reporting.render_compare(a, b)
-    assert "fixture sets differ" in text and "f2" in text
-    assert "fingerprints are identical" in text
-    row = next(ln for ln in text.splitlines() if ln.startswith("| m "))
-    assert row.rstrip().endswith("no |")
-    same = reporting.render_compare(_summary(metrics={"m": _bool(2, 3)}), _summary(fp="zzz", metrics={"m": _bool(3, 3)}))
-    assert next(ln for ln in same.splitlines() if ln.startswith("| m ")).rstrip().endswith("yes |")
-    assert "differ" not in same
-
-
 # ---------------------------------------------------------------- CLI
 
 

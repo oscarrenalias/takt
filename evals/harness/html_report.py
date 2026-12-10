@@ -18,6 +18,7 @@ from evals.harness import extensions
 from evals.harness import metrics as metrics_mod
 from evals.harness.reporting import (
     NA,
+    NOT_RECORDED,
     build_compare_data,
     build_report_data,
     _num,  # noqa: F401  (re-exported)
@@ -92,6 +93,7 @@ code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace}
 .n{color:var(--muted);font-size:12px}svg.bar{width:100px;height:12px}svg.bar .track{fill:var(--track)}svg.bar .fill{fill:var(--accent)}
 svg.bar .whisker{stroke:var(--fg);stroke-width:1.5}.better{color:var(--ok)}.worse{color:var(--bad)}.neutral{color:var(--na)}
 .delta{font-size:12px;font-weight:600}.heat td{text-align:center;background:rgb(59 91 140 / var(--a,0))}.heat td.nan{background:none;color:var(--na)}
+tr.differs th,tr.differs td{background:var(--hl)}
 table.sortable th.sortable{cursor:pointer}.meta{color:var(--muted)}
 """
 
@@ -613,31 +615,99 @@ def render_report_html(results_dir: Path | str, suites_dir: Path | str | None = 
     return _page(report_title(data) if multi else f"Eval report {h['eval_id']}", "\n".join(body))
 
 
+def _compare_table_html(rows: list[dict[str, Any]], explain: bool) -> str:
+    body = []
+    for r in rows:
+        help_ = (f'<span class="help" tabindex="0" title="{_e(r["explanation"])}">(?)</span>'
+                 if explain and r["explanation"] else "")
+        arrow = (f'<span class="arrow {_e(r["tone"])}">{_e(r["arrow"])}</span>'
+                 + (f' <span class="n">{_e(r["verdict"])}</span>' if r["verdict"] and r["arrow"] != "≈" else "")
+                 if r["arrow"] else f'<span class="na">{NA}</span>')
+        na_a = ' class="na"' if r["a"] == NA else ""
+        na_b = ' class="na"' if r["b"] == NA else ""
+        body.append(f'<tr><th scope="row">{_e(r["label"])}{help_}</th><td{na_a}>{_e(r["a"])}</td>'
+                    f'<td{na_b}>{_e(r["b"])}</td><td>{arrow}</td></tr>')
+    return ('<table class="score"><thead><tr><th>Measure</th><th>A</th><th>B</th><th>B vs A</th></tr></thead>'
+            f'<tbody>{"".join(body)}</tbody></table>')
+
+
+def _compare_changed_html(d: dict[str, Any]) -> str:
+    out = [f'<section class="answer"><h2>What changed</h2><p>{_e(d["changed"]["sentence"])}.</p>'
+           f'<p class="meta"><b>A</b> {_e(d["label_a"])}<br><b>B</b> {_e(d["label_b"])}</p>']
+    diffs = d["guardrail_diffs"]
+    if any(v is not None for v in diffs.values()):
+        parts = []
+        for side in ("a", "b"):
+            text = diffs[side]
+            if text is None:
+                content = '<p class="muted">not recorded</p>'
+            elif text.strip():
+                content = _diff_pre(text.splitlines())
+            else:
+                content = '<p class="muted">No guardrail changes.</p>'
+            parts.append(f"<h4>{side.upper()}</h4>{content}")
+        out.append('<details><summary>Guardrail changes versus the checked-in templates</summary>'
+                   + "".join(parts) + "</details>")
+    out.append("</section>")
+    return "".join(out)
+
+
+def _compare_answer_html(d: dict[str, Any]) -> str:
+    items = []
+    for x in d["answers"]:
+        cls = {"better": "better", "worse": "worse"}.get(x["tone"], "")
+        items.append(f'<li class="{cls}">{_e(x["text"])}</li>' if cls else f"<li>{_e(x['text'])}</li>")
+    body = "<ul>" + "".join(items) + "</ul>" if items else "<p><em>No headline results.</em></p>"
+    return f'<section class="answer"><h2>The answer</h2>{body}</section>'
+
+
+def _compare_tasks_html(d: dict[str, Any]) -> str:
+    if not d["tasks"]:
+        return f"<p><em>Per-task results {_e(NOT_RECORDED)}.</em></p>"
+    rows = "".join(
+        f'<tr class="{"differs" if t["differs"] else ""}"><th scope="row">{_e(t["title"])}</th>'
+        f'<td>{_e(t["result"])}</td><td>{_e(t["a"])}</td><td>{_e(t["b"])}</td>'
+        f'<td>{"yes" if t["differs"] else ""}</td></tr>' for t in d["tasks"])
+    return ('<p class="legend"><span class="swatch"></span>Shaded row = the pass rates are at least a third of the runs apart.</p>'
+            '<table class="score"><thead><tr><th>Task</th><th>Main result</th><th>A</th><th>B</th><th>Differs</th></tr></thead>'
+            f"<tbody>{rows}</tbody></table>")
+
+
+def _compare_technical_html(d: dict[str, Any]) -> str:
+    t = d["technical"]
+    sides = "".join(
+        f"<li><b>{s.upper()}</b> eval {_e(t[s]['eval_id'])} · commit {_e(t[s]['commit'])} · fingerprint "
+        f"<code>{_e(t[s]['fingerprint'])}</code> · runner {_e(t[s]['runner'])} · models {_e(t[s]['models'])}"
+        f" · summary version {_e(t[s]['version'])}</li>" for s in ("a", "b"))
+    rows = "".join(
+        f"<tr><td><code>{_e(r['metric'])}</code></td><td>{_e(r['a'])}</td><td>{_e(r['b'])}</td>"
+        f"<td>{_e(r['delta'])}</td><td>{_e(r['overlap'])}</td></tr>" for r in t["rows"])
+    return ('<details class="tech"><summary>Technical details</summary>'
+            f"<ul>{sides}</ul>"
+            '<p class="meta">Overlapping 95% Wilson intervals mean the difference may be noise.</p>'
+            "<table><thead><tr><th>Metric</th><th>A</th><th>B</th><th>Delta (B-A)</th><th>Intervals overlap</th></tr></thead>"
+            f"<tbody>{rows}</tbody></table></details>")
+
+
 def render_compare_html(a: Path | str | dict[str, Any], b: Path | str | dict[str, Any]) -> str:
-    """Render the self-contained HTML comparison page for two history summaries."""
+    """Render the self-contained plain-language HTML comparison page for two history summaries."""
     d = build_compare_data(a, b)
-    body = [f"<h1>Eval comparison: {_e(d['label_a'])} vs {_e(d['label_b'])}</h1>"]
+    body = ["<main>", f"<h1>{_e(d['title'])}</h1>"]
+    if d["question"]:
+        body.append(f'<p class="question">{_e(d["question"])}</p>')
     for w in d["warnings"]:
         body.append(f'<div class="warn" role="alert">Warning: {_e(w)}</div>')
-    body.append(
-        f"<p><b>A</b> {_e(d['label_a'])}, commit {_e(d['a']['commit'])}, fingerprint {_e(d['a']['fingerprint'])}<br>"
-        f"<b>B</b> {_e(d['label_b'])}, commit {_e(d['b']['commit'])}, fingerprint {_e(d['b']['fingerprint'])}</p>"
-    )
-    rows = []
-    for r in d["rows"]:
-        tone = r["tone"] if r["delta"] != NA else "na"
-        ov = r["overlap"]
-        cls = "neutral" if ov == "yes" else "better" if ov == "no" else "na"
-        rows.append(
-            f"<tr><th>{_e(r['metric'])}</th>{_agg_cell(r['a'], metric=r['metric'])}{_agg_cell(r['b'], metric=r['metric'])}"
-            f'<td class="delta {tone}">{_e(r["delta"])}</td><td><span class="badge {cls}">{_e(ov)}</span></td></tr>'
-        )
-    body.append(
-        "<table><thead><tr><th>Metric</th><th>A</th><th>B</th><th>Delta (B−A)</th>"
-        f"<th>Intervals overlap</th></tr></thead><tbody>{''.join(rows)}</tbody></table>"
-    )
-    body.append('<p class="meta">Overlapping 95% Wilson intervals mean the difference may be noise.</p>')
-    return _page("Eval comparison", "\n".join(body))
+    body.append(_compare_changed_html(d))
+    body.append(_compare_answer_html(d))
+    body.append("<h2>Headline results</h2>")
+    body.append(_compare_table_html(d["headline"], True) if d["headline"] else "<p><em>No headline results.</em></p>")
+    others = (_compare_table_html(d["others"], True) if d["others"] else "<p><em>No other metrics.</em></p>")
+    body.append(f"<details><summary>All metrics</summary>{others}</details>")
+    body.append("<h2>Results by task</h2>")
+    body.append(_compare_tasks_html(d))
+    body.append(_compare_technical_html(d))
+    body.append("</main>")
+    return _page(d["title"], "\n".join(body))
 
 
 __all__ = ["render_compare_html", "render_report_html"]
