@@ -32,3 +32,7 @@ apm_modules/
 
 # eval harness run artifacts
 evals/results/
+
+# takt
+.takt/runs/
+.takt/traces/
